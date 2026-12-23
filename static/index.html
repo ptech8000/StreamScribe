@@ -3,21 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StreamScribe — Live Video Transcriber</title>
+  <title>StreamScribe</title>
   <style>
     :root {
       --bg: #0b0e14;
-      --surface: #131924;
-      --surface-2: #1b2333;
-      --border: #273247;
+      --surface: #121722;
+      --surface-2: #192131;
+      --border: #232d42;
       --text: #e7edf7;
-      --muted: #93a3bc;
+      --muted: #8b9bb4;
       --accent: #fe2c55;
       --accent-2: #25f4ee;
       --success: #22c55e;
       --warning: #f59e0b;
-      --danger: #ef4444;
-      --radius: 12px;
+      --radius: 10px;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
@@ -31,177 +30,92 @@
     }
 
     .container {
-      max-width: 1200px;
+      max-width: 1040px;
       margin: 0 auto;
-      padding: 24px 20px 48px;
+      padding: 18px 20px 36px;
     }
 
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
       border-bottom: 1px solid var(--border);
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
 
     .brand-dot {
-      width: 14px;
-      height: 14px;
+      width: 11px;
+      height: 11px;
       border-radius: 50%;
       background: linear-gradient(135deg, var(--accent-2), var(--accent));
-      box-shadow: 0 0 14px rgba(254, 44, 85, 0.55);
+      box-shadow: 0 0 12px rgba(254, 44, 85, 0.5);
     }
 
     h1 {
       margin: 0;
-      font-size: 1.35rem;
+      font-size: 1.15rem;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
 
-    .subtitle {
-      margin: 2px 0 0;
-      color: var(--muted);
-      font-size: 0.88rem;
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
 
     .status-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
+      gap: 7px;
+      padding: 5px 12px;
       border-radius: 999px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       font-weight: 600;
     }
 
     .status-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--muted);
     }
 
     .status-pill.live .status-dot {
       background: var(--accent);
-      box-shadow: 0 0 10px var(--accent);
+      box-shadow: 0 0 8px var(--accent);
       animation: pulse 1.2s infinite;
     }
 
     .status-pill.finalizing .status-dot {
       background: var(--warning);
-      box-shadow: 0 0 10px var(--warning);
+      box-shadow: 0 0 8px var(--warning);
       animation: pulse 0.9s infinite;
     }
 
-    .note-badge {
-      display: inline-block;
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 2px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--muted);
-      margin-left: 8px;
-    }
-    .note-badge.preview { color: var(--accent-2); border-color: rgba(37, 244, 238, 0.3); }
-    .note-badge.finalizing { color: var(--warning); border-color: rgba(245, 158, 11, 0.35); }
-    .note-badge.finalized { color: var(--success); border-color: rgba(34, 197, 94, 0.35); }
-
-    .note-document {
-      font-size: 0.96rem;
-      line-height: 1.72;
-      color: var(--text);
-      white-space: pre-wrap;
-      padding: 6px 4px;
-    }
-
-    .note-document p {
-      margin: 0 0 14px;
-    }
-    .note-document p:last-child {
-      margin-bottom: 0;
-    }
-
-    .note-editor {
-      width: 100%;
-      min-height: 360px;
-      max-height: 520px;
-      resize: vertical;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      font-size: 0.96rem;
-      line-height: 1.72;
-      outline: none;
-    }
-    .note-editor:focus { border-color: var(--accent-2); }
-    .note-editor::placeholder { color: var(--muted); }
-
-    .ai-bar {
-      margin-top: 12px;
-      padding: 12px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      display: none;
-    }
-    .ai-bar.visible { display: block; }
-
-    button.accent-2 {
-      background: rgba(37, 244, 238, 0.14);
-      color: var(--accent-2);
-      border: 1px solid rgba(37, 244, 238, 0.35);
-      padding: 10px 14px;
-      border-radius: 9px;
-      font-weight: 600;
-      font-size: 0.86rem;
-      cursor: pointer;
-    }
-    button.accent-2:hover { background: rgba(37, 244, 238, 0.22); }
-    button.accent-2:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    button.success-btn {
-      background: rgba(34, 197, 94, 0.16);
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.35);
-      padding: 10px 14px;
-      border-radius: 9px;
-      font-weight: 600;
-      font-size: 0.86rem;
-      cursor: pointer;
-    }
-    button.success-btn:hover { background: rgba(34, 197, 94, 0.24); }
-    button.success-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(1.25); }
+      50% { opacity: 0.45; transform: scale(1.2); }
     }
 
     .grid {
       display: grid;
-      grid-template-columns: 380px 1fr;
-      gap: 20px;
+      grid-template-columns: 280px 1fr;
+      gap: 16px;
       align-items: start;
     }
 
-    @media (max-width: 920px) {
+    @media (max-width: 820px) {
       .grid { grid-template-columns: 1fr; }
     }
 
@@ -209,67 +123,45 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 18px;
+      padding: 15px;
     }
 
-    .card h2 {
-      margin: 0 0 14px;
-      font-size: 1rem;
-      font-weight: 600;
+    .card-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
     }
 
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      margin-bottom: 16px;
-      background: var(--bg);
-      padding: 4px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-    }
-
-    .tab {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      padding: 8px 6px;
-      border-radius: 7px;
-      cursor: pointer;
-      font-size: 0.8rem;
+    .card-title {
+      font-size: 0.92rem;
       font-weight: 600;
-      transition: all 0.15s ease;
-    }
-
-    .tab.active {
-      background: var(--surface-2);
-      color: var(--text);
-      box-shadow: inset 0 0 0 1px var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .field {
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .field label {
       display: block;
-      font-size: 0.8rem;
+      font-size: 0.76rem;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
       font-weight: 500;
     }
 
     .field input, .field select {
       width: 100%;
-      padding: 9px 11px;
-      border-radius: 8px;
+      padding: 8px 10px;
+      border-radius: 7px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 0.9rem;
+      font-size: 0.86rem;
       outline: none;
     }
 
@@ -280,23 +172,47 @@
     .row-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      gap: 8px;
     }
 
-    .hint {
-      font-size: 0.78rem;
-      color: var(--muted);
-      background: rgba(37, 244, 238, 0.06);
-      border: 1px solid rgba(37, 244, 238, 0.18);
-      border-radius: 8px;
-      padding: 9px 11px;
-      margin-bottom: 14px;
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+
+    .check-row input {
+      width: auto;
+      accent-color: var(--accent-2);
+      cursor: pointer;
+    }
+
+    .check-row label {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--text);
+      cursor: pointer;
     }
 
     .btn-row {
       display: flex;
-      gap: 10px;
-      margin-top: 14px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.83rem;
+      transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
 
     button.primary {
@@ -304,38 +220,79 @@
       background: var(--accent);
       color: #fff;
       border: none;
-      padding: 11px 14px;
-      border-radius: 9px;
-      font-weight: 700;
-      font-size: 0.92rem;
-      cursor: pointer;
-      transition: opacity 0.15s ease;
+      padding: 9px 14px;
     }
-
-    button.primary:hover { opacity: 0.92; }
-    button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary:hover:not(:disabled) { opacity: 0.9; }
 
     button.secondary {
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 10px 14px;
-      border-radius: 9px;
-      font-weight: 600;
-      font-size: 0.86rem;
-      cursor: pointer;
+      padding: 8px 12px;
+    }
+    button.secondary:hover:not(:disabled) { border-color: var(--muted); }
+
+    button.accent-2 {
+      background: rgba(37, 244, 238, 0.12);
+      color: var(--accent-2);
+      border: 1px solid rgba(37, 244, 238, 0.32);
+      padding: 8px 12px;
+    }
+    button.accent-2:hover:not(:disabled) { background: rgba(37, 244, 238, 0.2); }
+
+    button.success-btn {
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.32);
+      padding: 8px 12px;
+    }
+    button.success-btn:hover:not(:disabled) { background: rgba(34, 197, 94, 0.22); }
+
+    button.mini {
+      padding: 4px 9px;
+      font-size: 0.75rem;
+      border-radius: 6px;
     }
 
-    button.secondary:hover { border-color: var(--muted); }
-    button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+    .note-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .note-badge.preview { color: var(--accent-2); border-color: rgba(37, 244, 238, 0.3); }
+    .note-badge.finalizing { color: var(--warning); border-color: rgba(245, 158, 11, 0.35); }
+    .note-badge.finalized { color: var(--success); border-color: rgba(34, 197, 94, 0.35); }
+
+    .note-editor {
+      width: 100%;
+      min-height: 340px;
+      max-height: 520px;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 13px 14px;
+      font-family: inherit;
+      font-size: 0.94rem;
+      line-height: 1.7;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    .note-editor:focus { border-color: var(--accent-2); }
+    .note-editor::placeholder { color: var(--muted); }
 
     .meter-wrap {
-      margin-top: 12px;
+      margin-top: 10px;
       display: none;
     }
     .meter-wrap.visible { display: block; }
     .meter-bar-bg {
-      height: 8px;
+      height: 6px;
       background: var(--bg);
       border-radius: 999px;
       overflow: hidden;
@@ -348,57 +305,14 @@
       transition: width 0.08s linear;
     }
 
-    .transcript-feed {
-      min-height: 360px;
-      max-height: 520px;
-      overflow-y: auto;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .empty-state {
-      margin: auto;
-      text-align: center;
-      color: var(--muted);
-      max-width: 360px;
-      font-size: 0.9rem;
-    }
-
-    .segment {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 10px 12px;
-    }
-
-    .segment-meta {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.74rem;
-      color: var(--muted);
-      font-family: var(--mono);
-      margin-bottom: 4px;
-    }
-
-    .segment-text {
-      font-size: 0.95rem;
-      color: var(--text);
-    }
-
     .files-card {
-      margin-top: 20px;
+      margin-top: 14px;
     }
 
     .file-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
 
     .file-item {
@@ -406,39 +320,40 @@
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
-      padding: 10px 12px;
+      gap: 8px;
+      padding: 8px 10px;
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 9px;
+      border-radius: 8px;
     }
 
     .file-name {
       font-family: var(--mono);
       font-weight: 600;
-      font-size: 0.88rem;
+      font-size: 0.82rem;
       color: var(--accent-2);
     }
 
     .file-meta {
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       color: var(--muted);
     }
 
     .file-actions {
       display: flex;
-      gap: 8px;
+      gap: 5px;
+      flex-wrap: wrap;
     }
 
     .error-banner {
       display: none;
-      margin-top: 12px;
-      padding: 10px 12px;
-      border-radius: 8px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 7px;
       background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.35);
+      border: 1px solid rgba(239, 68, 68, 0.32);
       color: #fca5a5;
-      font-size: 0.84rem;
+      font-size: 0.8rem;
     }
     .error-banner.visible { display: block; }
 
@@ -447,11 +362,13 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 12px;
-      width: min(860px, 92vw);
+      width: min(520px, 92vw);
       max-height: 82vh;
       padding: 18px;
     }
-    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    dialog.wide { width: min(820px, 92vw); }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+
     pre.json-view {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -460,9 +377,16 @@
       overflow: auto;
       max-height: 60vh;
       font-family: var(--mono);
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       white-space: pre-wrap;
       word-break: break-word;
+      margin: 0;
+    }
+
+    .muted-note {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 4px;
     }
   </style>
 </head>
@@ -471,95 +395,83 @@
     <header>
       <div class="brand">
         <div class="brand-dot"></div>
-        <div>
-          <h1>StreamScribe</h1>
-          <p class="subtitle">Capture live TikTok / video audio, transcribe locally with Whisper, and save to <code>user_data_&lt;platform&gt;.json</code></p>
-        </div>
+        <h1>StreamScribe</h1>
       </div>
-      <div id="statusPill" class="status-pill">
-        <span class="status-dot"></span>
-        <span id="statusText">Idle</span>
+      <div class="header-right">
+        <div id="statusPill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="statusText">Idle</span>
+        </div>
+        <button id="openSettingsBtn" class="secondary mini" style="padding:6px 11px;">⚙ Settings</button>
       </div>
     </header>
 
     <div class="grid">
-      <!-- Left: Controls -->
+      <!-- Left: Compact Capture Controls -->
       <div class="card">
-        <h2>Capture Settings</h2>
-
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-mode="live_caption">Live Caption</button>
-          <button class="tab" data-mode="browser_tab">Browser Tab</button>
-          <button class="tab" data-mode="system_audio">System Audio</button>
-          <button class="tab" data-mode="stream_url">Stream URL</button>
-        </div>
-
-        <div id="modeHint" class="hint">
-          Reads text directly from your laptop's built-in <strong>Chrome / Edge Live Caption</strong> or <strong>Windows 11 Live Captions</strong> window — instant, accurate, and zero Whisper CPU load.
+        <div class="field">
+          <label for="captureMode">Source</label>
+          <select id="captureMode">
+            <option value="live_caption" selected>Built-in Live Caption</option>
+            <option value="browser_tab">Browser Tab Audio</option>
+            <option value="system_audio">System Audio (WASAPI)</option>
+            <option value="stream_url">Live Stream URL</option>
+          </select>
         </div>
 
         <div id="streamUrlField" class="field" style="display:none;">
-          <label for="sourceUrl">TikTok Live URL or @username (or any live stream URL)</label>
-          <input id="sourceUrl" type="text" placeholder="https://www.tiktok.com/@username/live or @username" />
-        </div>
-
-        <div class="row-2">
-          <div class="field">
-            <label for="platform">Platform (file name)</label>
-            <input id="platform" type="text" value="tiktok" placeholder="tiktok" />
-          </div>
-          <div class="field">
-            <label for="creator">Creator / Handle</label>
-            <input id="creator" type="text" placeholder="@username" />
-          </div>
+          <label for="sourceUrl">Stream URL or @username</label>
+          <input id="sourceUrl" type="text" placeholder="https://www.tiktok.com/@user/live" />
         </div>
 
         <div class="field">
-          <label for="title">Session Title (optional)</label>
-          <input id="title" type="text" placeholder="Evening live Q&A" />
+          <label for="creator">Creator</label>
+          <input id="creator" type="text" placeholder="@username" />
+        </div>
+
+        <div class="field">
+          <label for="title">Title</label>
+          <input id="title" type="text" placeholder="Optional note title" />
         </div>
 
         <div id="whisperSettings" style="display:none;">
           <div class="row-2">
             <div class="field">
-              <label for="model">Whisper Model</label>
+              <label for="model">Model</label>
               <select id="model">
-                <option value="tiny">tiny (fastest)</option>
-                <option value="base" selected>base (balanced)</option>
-                <option value="small">small (more accurate)</option>
-                <option value="medium">medium (high accuracy)</option>
-                <option value="large-v3">large-v3 (best, slower)</option>
+                <option value="tiny">tiny</option>
+                <option value="base" selected>base</option>
+                <option value="small">small</option>
+                <option value="medium">medium</option>
+                <option value="large-v3">large-v3</option>
               </select>
             </div>
             <div class="field">
               <label for="language">Language</label>
               <select id="language">
-                <option value="en" selected>English (en)</option>
-                <option value="auto">Auto-detect</option>
-                <option value="es">Spanish (es)</option>
-                <option value="fr">French (fr)</option>
-                <option value="de">German (de)</option>
-                <option value="pt">Portuguese (pt)</option>
-                <option value="ar">Arabic (ar)</option>
-                <option value="hi">Hindi (hi)</option>
-                <option value="ja">Japanese (ja)</option>
-                <option value="ko">Korean (ko)</option>
-                <option value="zh">Chinese (zh)</option>
+                <option value="en" selected>English</option>
+                <option value="auto">Auto</option>
+                <option value="es">Spanish</option>
+                <option value="fr">French</option>
+                <option value="de">German</option>
+                <option value="pt">Portuguese</option>
+                <option value="ar">Arabic</option>
+                <option value="hi">Hindi</option>
+                <option value="ja">Japanese</option>
+                <option value="ko">Korean</option>
+                <option value="zh">Chinese</option>
               </select>
             </div>
           </div>
-
           <div class="field">
-            <label for="chunkSeconds">Chunk Interval (seconds): <strong id="chunkLabel">5s</strong></label>
+            <label for="chunkSeconds">Preview Interval: <strong id="chunkLabel">5s</strong></label>
             <input id="chunkSeconds" type="range" min="3" max="15" value="5" />
           </div>
         </div>
 
-        <div class="field" style="display:flex; align-items:center; gap:8px; margin-top:4px;">
-          <input id="autoRefineCheck" type="checkbox" checked style="width:auto; accent-color:var(--accent-2); cursor:pointer;" />
-          <label for="autoRefineCheck" style="margin:0; cursor:pointer; color:var(--text); font-size:0.84rem;">
-            Auto-refine with AI before saving
-          </label>
+        <div class="check-row">
+          <input id="autoRefineCheck" type="checkbox" checked />
+          <label for="autoRefineCheck">Auto-refine on Stop</label>
         </div>
 
         <div class="btn-row">
@@ -568,71 +480,84 @@
         </div>
 
         <div id="meterWrap" class="meter-wrap">
-          <div style="font-size:0.76rem; color:var(--muted); margin-bottom:4px;">Live Audio Level</div>
           <div class="meter-bar-bg"><div id="meterBar" class="meter-bar"></div></div>
         </div>
 
         <div id="errorBanner" class="error-banner"></div>
       </div>
 
-      <!-- Right: Full Note View & Editor -->
+      <!-- Right: Clean Note Editor + Saved Files -->
       <div>
         <div class="card">
-          <h2>
-            <span>Full Note <span id="noteBadge" class="note-badge">Ready</span></span>
-            <span id="activeFileLabel" style="font-size:0.78rem; color:var(--accent-2); font-family:var(--mono);">data/user_data_tiktok.json</span>
-          </h2>
+          <div class="card-header">
+            <div class="card-title">
+              <span>Note</span>
+              <span id="noteBadge" class="note-badge">Ready</span>
+            </div>
+            <span id="activeFileLabel" style="font-size:0.75rem; color:var(--muted); font-family:var(--mono);">data/user_data_tiktok.json</span>
+          </div>
+
           <textarea
             id="noteEditor"
             class="note-editor"
-            placeholder="Live text appears here while recording. Once stopped, you can click 'Refine with AI' to fix misheard words and remove stray words, edit manually, and click 'Save Note'."
+            placeholder="Start capturing to record a clean note..."
           ></textarea>
-          <div class="btn-row" style="flex-wrap:wrap;">
-            <button id="refineBtn" class="accent-2">✨ Refine with AI</button>
-            <button id="saveNoteBtn" class="success-btn" disabled>Save Note</button>
-            <button id="aiSettingsToggle" class="secondary">AI Settings</button>
-            <button id="copyBtn" class="secondary">Copy Note</button>
+
+          <div class="btn-row">
+            <button id="refineBtn" class="accent-2">✨ Refine</button>
+            <button id="saveNoteBtn" class="success-btn" disabled>Save</button>
+            <button id="copyBtn" class="secondary">Copy</button>
             <button id="clearFeedBtn" class="secondary">Clear</button>
-          </div>
-          <div id="aiSettingsBar" class="ai-bar">
-            <div class="row-2">
-              <div class="field" style="margin-bottom:8px;">
-                <label for="aiProvider">AI Provider</label>
-                <select id="aiProvider">
-                  <option value="gemini" selected>Gemini (gemini-3.5-flash-lite)</option>
-                  <option value="openai">OpenAI (gpt-4o-mini)</option>
-                  <option value="local">Offline Rule-Based Cleanup (no key)</option>
-                </select>
-              </div>
-              <div class="field" style="margin-bottom:8px;" id="apiKeyField">
-                <label for="aiApiKey">API Key <span id="envKeyHint" style="color:var(--success);"></span></label>
-                <input id="aiApiKey" type="password" placeholder="Paste Gemini or OpenAI API key (stored locally)" />
-              </div>
-            </div>
-            <div style="font-size:0.76rem; color:var(--muted);">
-              Your API key is saved only in this browser (or set <code>GEMINI_API_KEY</code> / <code>OPENAI_API_KEY</code> in a <code>.env</code> file). The AI fixes misheard words from context and removes junk without changing the speaker's voice.
-            </div>
           </div>
           <div id="refineBanner" class="error-banner"></div>
         </div>
 
         <div class="card files-card">
-          <h2>
-            <span>Saved Note Files &amp; Training Exports</span>
-            <button id="refreshFilesBtn" class="secondary" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
-          </h2>
+          <div class="card-header" style="margin-bottom:8px;">
+            <div class="card-title">Saved Notes</div>
+            <button id="refreshFilesBtn" class="secondary mini">Refresh</button>
+          </div>
           <div id="fileList" class="file-list">
-            <div class="file-meta">Loading saved files...</div>
+            <div class="file-meta">Loading...</div>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <dialog id="jsonDialog">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <strong id="dialogTitle" style="font-family:var(--mono); color:var(--accent-2);">user_data_tiktok.json</strong>
-      <button id="closeDialogBtn" class="secondary" style="padding:5px 10px;">Close</button>
+  <!-- Settings Dialog (Platform & AI Key) -->
+  <dialog id="settingsDialog">
+    <div class="card-header">
+      <div class="card-title">Settings</div>
+      <button id="closeSettingsBtn" class="secondary mini">Done</button>
+    </div>
+
+    <div class="field">
+      <label for="platform">Platform (file name: user_data_&lt;platform&gt;.json)</label>
+      <input id="platform" type="text" value="tiktok" placeholder="tiktok" />
+    </div>
+
+    <div class="field">
+      <label for="aiProvider">AI Refiner Provider</label>
+      <select id="aiProvider">
+        <option value="gemini" selected>Gemini (gemini-3.5-flash-lite)</option>
+        <option value="openai">OpenAI (gpt-4o-mini)</option>
+        <option value="local">Offline Cleanup (no API key)</option>
+      </select>
+    </div>
+
+    <div class="field" id="apiKeyField">
+      <label for="aiApiKey">API Key <span id="envKeyHint" style="color:var(--success);"></span></label>
+      <input id="aiApiKey" type="password" placeholder="Paste Gemini or OpenAI API key" />
+      <div class="muted-note">Stored locally in this browser (or via <code>GEMINI_API_KEY</code> / <code>OPENAI_API_KEY</code> in <code>.env</code>).</div>
+    </div>
+  </dialog>
+
+  <!-- JSON Viewer Dialog -->
+  <dialog id="jsonDialog" class="wide">
+    <div class="card-header">
+      <strong id="dialogTitle" style="font-family:var(--mono); color:var(--accent-2); font-size:0.88rem;">user_data_tiktok.json</strong>
+      <button id="closeDialogBtn" class="secondary mini">Close</button>
     </div>
     <pre id="jsonContent" class="json-view"></pre>
   </dialog>
@@ -652,30 +577,23 @@
       activeNoteId: null,
       activeFilename: null,
       noteRefined: false,
-      dirty: false,
       envKeys: { has_gemini_env: false, has_openai_env: false },
-    };
-
-    const HINTS = {
-      live_caption: 'Reads text directly from your laptop\'s built-in <strong>Chrome / Edge Live Caption</strong> or <strong>Windows 11 Live Captions</strong> window — instant, accurate, and zero Whisper CPU load.',
-      browser_tab: 'Click <strong>Start Capturing</strong>, pick the browser tab playing TikTok Live (or any video), and check <strong>"Share tab audio"</strong>.',
-      system_audio: 'Captures Windows system output audio (WASAPI loopback) directly on this PC — works for any app or browser playing live video.',
-      stream_url: 'Fetches the live stream directly using <code>yt-dlp</code> + <code>ffmpeg</code>. Works with TikTok Live URLs, <code>@username</code>, YouTube Live, Twitch, etc.',
     };
 
     const $ = (id) => document.getElementById(id);
 
-    // Tab switching
-    document.querySelectorAll(".tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (state.running || state.finalizing) return;
-        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.mode = btn.dataset.mode;
-        $("modeHint").innerHTML = HINTS[state.mode];
-        $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
-        $("whisperSettings").style.display = state.mode === "live_caption" ? "none" : "block";
-      });
+    function syncModeUI() {
+      state.mode = $("captureMode").value;
+      $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
+      $("whisperSettings").style.display = state.mode === "live_caption" ? "none" : "block";
+    }
+
+    $("captureMode").addEventListener("change", () => {
+      if (state.running || state.finalizing) {
+        $("captureMode").value = state.mode;
+        return;
+      }
+      syncModeUI();
     });
 
     $("platform").addEventListener("input", () => {
@@ -689,17 +607,19 @@
 
     function showError(msg) {
       const el = $("errorBanner");
-      if (!msg) {
-        el.textContent = "";
-        el.classList.remove("visible");
-        return;
-      }
+      if (!msg) { el.textContent = ""; el.classList.remove("visible"); return; }
+      el.textContent = msg;
+      el.classList.add("visible");
+    }
+
+    function showRefineError(msg) {
+      const el = $("refineBanner");
+      if (!msg) { el.textContent = ""; el.classList.remove("visible"); return; }
       el.textContent = msg;
       el.classList.add("visible");
     }
 
     function setStatus(modeState, text) {
-      // modeState: "idle" | "live" | "finalizing"
       state.running = modeState === "live";
       state.finalizing = modeState === "finalizing";
       const pill = $("statusPill");
@@ -708,6 +628,7 @@
       $("statusText").textContent = text;
       $("startBtn").disabled = modeState !== "idle";
       $("stopBtn").disabled = modeState !== "live";
+      $("captureMode").disabled = modeState !== "idle";
     }
 
     function setNoteBadge(kind, label) {
@@ -716,37 +637,30 @@
       badge.textContent = label;
     }
 
+    function extractFilename(pathStr) {
+      if (!pathStr) return null;
+      const parts = pathStr.replace(/\\/g, "/").split("/");
+      return parts[parts.length - 1] || null;
+    }
+
+    function updateSaveButton() {
+      const canSave = Boolean(
+        state.activeNoteId &&
+        state.activeFilename &&
+        !state.running &&
+        !state.finalizing &&
+        $("noteEditor").value.trim()
+      );
+      $("saveNoteBtn").disabled = !canSave;
+    }
+
     function renderNoteText(text, isFinalized) {
       const editor = $("noteEditor");
       state.currentNoteText = text || "";
       editor.value = state.currentNoteText;
       editor.readOnly = state.running || state.finalizing;
-      if (!isFinalized) {
-        editor.scrollTop = editor.scrollHeight;
-      }
+      if (!isFinalized) editor.scrollTop = editor.scrollHeight;
       updateSaveButton();
-    }
-
-    function updateSaveButton() {
-      const canSave = Boolean(state.activeNoteId && state.activeFilename && !state.running && !state.finalizing && $("noteEditor").value.trim());
-      $("saveNoteBtn").disabled = !canSave;
-    }
-
-    function showRefineError(msg) {
-      const el = $("refineBanner");
-      if (!msg) {
-        el.textContent = "";
-        el.classList.remove("visible");
-        return;
-      }
-      el.textContent = msg;
-      el.classList.add("visible");
-    }
-
-    function extractFilename(pathStr) {
-      if (!pathStr) return null;
-      const parts = pathStr.replace(/\\/g, "/").split("/");
-      return parts[parts.length - 1] || null;
     }
 
     function downsampleTo16k(float32Array, inputSampleRate) {
@@ -754,8 +668,7 @@
       const ratio = inputSampleRate / 16000;
       const newLen = Math.round(float32Array.length / ratio);
       const result = new Float32Array(newLen);
-      let offsetResult = 0;
-      let offsetBuffer = 0;
+      let offsetResult = 0, offsetBuffer = 0;
       while (offsetResult < result.length) {
         const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
         let accum = 0, count = 0;
@@ -770,27 +683,35 @@
       return result;
     }
 
+    async function cleanupBrowserAudio() {
+      $("meterWrap").classList.remove("visible");
+      $("meterBar").style.width = "0%";
+      if (state.processor) { state.processor.disconnect(); state.processor = null; }
+      if (state.sourceNode) { state.sourceNode.disconnect(); state.sourceNode = null; }
+      if (state.audioCtx) { await state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
+      if (state.mediaStream) {
+        state.mediaStream.getTracks().forEach((t) => t.stop());
+        state.mediaStream = null;
+      }
+    }
+
     async function startBrowserTabCapture() {
       showError("");
       let stream;
       try {
         stream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
       } catch (err) {
-        showError("Screen/tab capture was cancelled or denied: " + err.message);
+        showError("Capture cancelled: " + err.message);
         return;
       }
 
       const audioTracks = stream.getAudioTracks();
       if (!audioTracks.length) {
         stream.getTracks().forEach((t) => t.stop());
-        showError('No audio track found. Make sure you check "Share tab audio" (or "Share system audio") in the picker.');
+        showError('No audio track found. Check "Share tab audio" in the picker.');
         return;
       }
 
@@ -810,8 +731,8 @@
       state.mediaStream = stream;
 
       ws.onopen = () => {
-        setStatus("live", "Live · Browser Tab");
-        setNoteBadge("preview", "Live preview (polishes on Stop)");
+        setStatus("live", "Live");
+        setNoteBadge("preview", "Capturing...");
         renderNoteText("", false);
         $("meterWrap").classList.add("visible");
 
@@ -825,14 +746,11 @@
         processor.onaudioprocess = (e) => {
           if (!state.running || ws.readyState !== WebSocket.OPEN) return;
           const input = e.inputBuffer.getChannelData(0);
-          // Audio level meter
           let sum = 0;
           for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
           const rms = Math.sqrt(sum / input.length);
           $("meterBar").style.width = `${Math.min(100, Math.round(rms * 350))}%`;
-
-          const downsampled = downsampleTo16k(input, audioCtx.sampleRate);
-          ws.send(downsampled.buffer);
+          ws.send(downsampleTo16k(input, audioCtx.sampleRate).buffer);
         };
 
         source.connect(processor);
@@ -850,11 +768,11 @@
           renderNoteText(msg.draft_note || msg.text, false);
           refreshFiles();
         } else if (msg.type === "finalizing") {
-          setStatus("finalizing", "Finalizing full note...");
-          setNoteBadge("finalizing", "Polishing full note...");
+          setStatus("finalizing", "Finalizing...");
+          setNoteBadge("finalizing", "Polishing...");
         } else if (msg.type === "refining") {
-          setStatus("finalizing", "Refining with AI...");
-          setNoteBadge("finalizing", `Refining with ${msg.provider || "AI"}...`);
+          setStatus("finalizing", "Refining...");
+          setNoteBadge("finalizing", `Refining (${msg.provider || "AI"})...`);
         } else if (msg.type === "finalized") {
           const noteText = msg.note ? msg.note.note : state.currentNoteText;
           const words = msg.note ? msg.note.word_count : 0;
@@ -862,10 +780,7 @@
           state.noteRefined = Boolean(msg.note && msg.note.refined);
           setStatus("idle", "Idle");
           renderNoteText(noteText, true);
-          setNoteBadge(
-            "finalized",
-            state.noteRefined ? `Refined & Saved · ${words} words` : `Saved · ${words} words`
-          );
+          setNoteBadge("finalized", state.noteRefined ? `Refined & Saved · ${words}w` : `Saved · ${words}w`);
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
@@ -885,20 +800,9 @@
       audioTracks[0].onended = () => stopCapture();
     }
 
-    async function cleanupBrowserAudio() {
-      $("meterWrap").classList.remove("visible");
-      $("meterBar").style.width = "0%";
-      if (state.processor) { state.processor.disconnect(); state.processor = null; }
-      if (state.sourceNode) { state.sourceNode.disconnect(); state.sourceNode = null; }
-      if (state.audioCtx) { await state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
-      if (state.mediaStream) {
-        state.mediaStream.getTracks().forEach((t) => t.stop());
-        state.mediaStream = null;
-      }
-    }
-
     async function startBackendCapture() {
       showError("");
+      showRefineError("");
       const payload = {
         source_type: state.mode,
         source_url: $("sourceUrl").value.trim(),
@@ -914,7 +818,7 @@
       };
 
       if (state.mode === "stream_url" && !payload.source_url) {
-        showError("Please enter a TikTok Live URL, @username, or stream URL.");
+        showError("Enter a stream URL or @username.");
         return;
       }
 
@@ -935,17 +839,8 @@
         state.activeNoteId = data.note_id;
         state.activeFilename = extractFilename(data.output_file);
         state.noteRefined = false;
-        const modeLabel =
-          state.mode === "live_caption"
-            ? "Live · Built-in Live Caption"
-            : state.mode === "system_audio"
-              ? "Live · System Audio"
-              : "Live · Stream URL";
-        setStatus("live", modeLabel);
-        setNoteBadge(
-          "preview",
-          state.mode === "live_caption" ? "Reading Live Caption..." : "Live preview (polishes on Stop)"
-        );
+        setStatus("live", "Live");
+        setNoteBadge("preview", "Capturing...");
         renderNoteText("", false);
         connectEventsStream();
       } catch (err) {
@@ -955,6 +850,7 @@
     }
 
     function connectEventsStream() {
+      if (state.ws) { try { state.ws.close(); } catch {} }
       const wsProto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${wsProto}://${location.host}/ws/events`);
       state.ws = ws;
@@ -963,19 +859,17 @@
         if (msg.type === "preview") {
           if (state.noteRefined) return;
           renderNoteText(msg.draft_note || msg.text, false);
-          if (msg.word_count != null) {
-            setNoteBadge("preview", `Capturing · ${msg.word_count} words`);
-          }
+          if (msg.word_count != null) setNoteBadge("preview", `Capturing · ${msg.word_count}w`);
           refreshFiles();
         } else if (msg.type === "status") {
           if (!state.noteRefined) setNoteBadge("finalizing", msg.message);
         } else if (msg.type === "finalizing") {
           if (state.noteRefined) return;
-          setStatus("finalizing", "Finalizing full note...");
-          setNoteBadge("finalizing", "Polishing full note...");
+          setStatus("finalizing", "Finalizing...");
+          setNoteBadge("finalizing", "Polishing...");
         } else if (msg.type === "refining") {
-          setStatus("finalizing", "Refining with AI...");
-          setNoteBadge("finalizing", `Refining with ${msg.provider || "AI"}...`);
+          setStatus("finalizing", "Refining...");
+          setNoteBadge("finalizing", `Refining (${msg.provider || "AI"})...`);
         } else if (msg.type === "finalized") {
           if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
           setStatus("idle", "Idle");
@@ -984,10 +878,7 @@
             const words = msg.note ? msg.note.word_count : 0;
             state.noteRefined = Boolean(msg.note && msg.note.refined);
             renderNoteText(noteText, true);
-            setNoteBadge(
-              "finalized",
-              state.noteRefined ? `Refined & Saved · ${words} words` : `Saved · ${words} words`
-            );
+            setNoteBadge("finalized", state.noteRefined ? `Refined & Saved · ${words}w` : `Saved · ${words}w`);
           } else {
             $("noteEditor").readOnly = false;
             updateSaveButton();
@@ -1009,16 +900,14 @@
       if (state.mode === "browser_tab") {
         await cleanupBrowserAudio();
         if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-          setStatus("finalizing", "Finalizing & refining...");
-          setNoteBadge("finalizing", "Polishing full note...");
-          state.ws.send(
-            JSON.stringify({
-              type: "stop",
-              auto_refine: $("autoRefineCheck").checked,
-              ai_provider: $("aiProvider").value,
-              ai_api_key: $("aiApiKey").value.trim() || null,
-            })
-          );
+          setStatus("finalizing", "Finalizing...");
+          setNoteBadge("finalizing", "Polishing...");
+          state.ws.send(JSON.stringify({
+            type: "stop",
+            auto_refine: $("autoRefineCheck").checked,
+            ai_provider: $("aiProvider").value,
+            ai_api_key: $("aiApiKey").value.trim() || null,
+          }));
           return;
         }
         setStatus("idle", "Idle");
@@ -1026,8 +915,8 @@
         return;
       }
 
-      setStatus("finalizing", "Finalizing full note...");
-      setNoteBadge("finalizing", "Polishing full note...");
+      setStatus("finalizing", "Finalizing...");
+      setNoteBadge("finalizing", $("autoRefineCheck").checked ? "Refining & saving..." : "Saving...");
       await fetch("/api/capture/stop", { method: "POST" }).catch(() => {});
     }
 
@@ -1037,33 +926,32 @@
         const data = await res.json();
         const container = $("fileList");
         if (!data.files || !data.files.length) {
-          container.innerHTML = '<div class="file-meta">No transcript files saved yet. Start a capture to create <code>user_data_tiktok.json</code>.</div>';
+          container.innerHTML = '<div class="file-meta">No saved notes yet.</div>';
           return;
         }
         container.innerHTML = "";
         for (const f of data.files) {
           const item = document.createElement("div");
           item.className = "file-item";
-          const kb = (f.size_bytes / 1024).toFixed(1);
           item.innerHTML = `
             <div>
               <div class="file-name">${f.filename}</div>
-              <div class="file-meta">${f.total_notes} note(s) · ${f.total_words} words · ${kb} KB</div>
+              <div class="file-meta">${f.total_notes} note(s) · ${f.total_words} words</div>
             </div>
             <div class="file-actions">
-              <button class="secondary load-btn" style="padding:5px 10px; font-size:0.78rem;">Edit Latest</button>
-              <button class="secondary view-btn" style="padding:5px 10px; font-size:0.78rem;">View</button>
+              <button class="secondary mini load-btn">Edit</button>
+              <button class="secondary mini view-btn">View</button>
               <a href="/api/files/${encodeURIComponent(f.filename)}/download" download="${f.filename}" style="text-decoration:none;">
-                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">JSON</button>
+                <button class="secondary mini">JSON</button>
               </a>
               <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=jsonl" style="text-decoration:none;">
-                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">JSONL</button>
+                <button class="secondary mini">JSONL</button>
               </a>
               <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=md" style="text-decoration:none;">
-                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">MD</button>
+                <button class="secondary mini">MD</button>
               </a>
               <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=txt" style="text-decoration:none;">
-                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">TXT</button>
+                <button class="secondary mini">TXT</button>
               </a>
             </div>
           `;
@@ -1079,7 +967,7 @@
             state.noteRefined = Boolean(latest.refined);
             $("activeFileLabel").textContent = `data/${f.filename}`;
             renderNoteText(latest.note || "", true);
-            setNoteBadge("finalized", `Loaded · ${latest.word_count || 0} words`);
+            setNoteBadge("finalized", `Loaded · ${latest.word_count || 0}w`);
             showRefineError("");
           });
           item.querySelector(".view-btn").addEventListener("click", async () => {
@@ -1096,16 +984,7 @@
       }
     }
 
-    $("startBtn").addEventListener("click", () => {
-      if (state.mode === "browser_tab") startBrowserTabCapture();
-      else startBackendCapture();
-    });
-
-    $("stopBtn").addEventListener("click", stopCapture);
-    $("refreshFilesBtn").addEventListener("click", refreshFiles);
-    $("closeDialogBtn").addEventListener("click", () => $("jsonDialog").close());
-
-    // AI Settings persistence
+    // Settings persistence
     const savedProvider = localStorage.getItem("streamscribe_ai_provider");
     if (savedProvider) $("aiProvider").value = savedProvider;
     const savedKey = localStorage.getItem("streamscribe_ai_key");
@@ -1113,33 +992,37 @@
     const savedAutoRefine = localStorage.getItem("streamscribe_auto_refine");
     if (savedAutoRefine !== null) $("autoRefineCheck").checked = savedAutoRefine === "true";
 
-    $("autoRefineCheck").addEventListener("change", () => {
-      localStorage.setItem("streamscribe_auto_refine", String($("autoRefineCheck").checked));
-    });
-
     function syncAiSettingsUI() {
       const prov = $("aiProvider").value;
       $("apiKeyField").style.display = prov === "local" ? "none" : "block";
       const hasEnv = (prov === "gemini" && state.envKeys.has_gemini_env) || (prov === "openai" && state.envKeys.has_openai_env);
-      $("envKeyHint").textContent = hasEnv ? "(detected in .env)" : "";
+      $("envKeyHint").textContent = hasEnv ? "(from .env)" : "";
     }
 
     $("aiProvider").addEventListener("change", () => {
       localStorage.setItem("streamscribe_ai_provider", $("aiProvider").value);
       syncAiSettingsUI();
     });
-
     $("aiApiKey").addEventListener("input", () => {
       localStorage.setItem("streamscribe_ai_key", $("aiApiKey").value.trim());
     });
-
-    $("aiSettingsToggle").addEventListener("click", () => {
-      $("aiSettingsBar").classList.toggle("visible");
+    $("autoRefineCheck").addEventListener("change", () => {
+      localStorage.setItem("streamscribe_auto_refine", String($("autoRefineCheck").checked));
     });
+
+    $("openSettingsBtn").addEventListener("click", () => $("settingsDialog").showModal());
+    $("closeSettingsBtn").addEventListener("click", () => $("settingsDialog").close());
+    $("closeDialogBtn").addEventListener("click", () => $("jsonDialog").close());
+
+    $("startBtn").addEventListener("click", () => {
+      if (state.mode === "browser_tab") startBrowserTabCapture();
+      else startBackendCapture();
+    });
+    $("stopBtn").addEventListener("click", stopCapture);
+    $("refreshFilesBtn").addEventListener("click", refreshFiles);
 
     $("noteEditor").addEventListener("input", () => {
       state.currentNoteText = $("noteEditor").value;
-      state.dirty = true;
       updateSaveButton();
     });
 
@@ -1147,7 +1030,7 @@
       showRefineError("");
       const text = $("noteEditor").value.trim();
       if (!text) {
-        showRefineError("No note text to refine yet. Capture a note or click 'Edit Latest' on a saved file first.");
+        showRefineError("No note text to refine.");
         return;
       }
 
@@ -1155,12 +1038,11 @@
       const apiKey = $("aiApiKey").value.trim() || null;
       const hasEnv = (provider === "gemini" && state.envKeys.has_gemini_env) || (provider === "openai" && state.envKeys.has_openai_env);
       if (provider !== "local" && !apiKey && !hasEnv) {
-        $("aiSettingsBar").classList.add("visible");
-        showRefineError(`Please paste your ${provider === "gemini" ? "Gemini" : "OpenAI"} API key in AI Settings (or switch to Offline Rule-Based Cleanup).`);
+        $("settingsDialog").showModal();
+        showRefineError("Add your API key in Settings (or switch to Offline Cleanup).");
         return;
       }
 
-      // If still recording, stop capture automatically so Save Note is enabled and live captions won't overwrite refinement
       if (state.running) {
         state.noteRefined = true;
         if (state.mode === "browser_tab") {
@@ -1174,7 +1056,7 @@
 
       $("refineBtn").disabled = true;
       $("refineBtn").textContent = "Refining...";
-      setNoteBadge("finalizing", "Refining with AI...");
+      setNoteBadge("finalizing", "Refining...");
 
       try {
         const res = await fetch("/api/refine", {
@@ -1185,7 +1067,7 @@
         const data = await res.json();
         if (!res.ok) {
           showRefineError(data.detail || "Refinement failed.");
-          setNoteBadge("finalized", "Refinement failed");
+          setNoteBadge("finalized", "Failed");
           return;
         }
         state.noteRefined = true;
@@ -1193,21 +1075,18 @@
         renderNoteText(data.refined_text, true);
         $("noteEditor").readOnly = false;
         updateSaveButton();
-        setNoteBadge("finalized", `Refined (${data.provider}) · ${data.word_count} words · Click Save`);
+        setNoteBadge("finalized", `Refined · ${data.word_count}w · Click Save`);
       } catch (err) {
-        showRefineError("Error refining note: " + err.message);
+        showRefineError("Refinement error: " + err.message);
       } finally {
         $("refineBtn").disabled = false;
-        $("refineBtn").textContent = "✨ Refine with AI";
+        $("refineBtn").textContent = "✨ Refine";
       }
     });
 
     $("saveNoteBtn").addEventListener("click", async () => {
       showRefineError("");
-      if (!state.activeFilename || !state.activeNoteId) {
-        showRefineError("No active saved note selected to overwrite.");
-        return;
-      }
+      if (!state.activeFilename || !state.activeNoteId) return;
       const text = $("noteEditor").value.trim();
       $("saveNoteBtn").disabled = true;
       $("saveNoteBtn").textContent = "Saving...";
@@ -1222,17 +1101,16 @@
         );
         const data = await res.json();
         if (!res.ok) {
-          showRefineError(data.detail || "Failed to save note.");
+          showRefineError(data.detail || "Failed to save.");
           return;
         }
-        state.dirty = false;
         const words = data.note ? data.note.word_count : 0;
-        setNoteBadge("finalized", `Saved · ${words} words`);
+        setNoteBadge("finalized", `Saved · ${words}w`);
         $("saveNoteBtn").textContent = "Saved!";
-        setTimeout(() => ($("saveNoteBtn").textContent = "Save Note"), 1500);
+        setTimeout(() => ($("saveNoteBtn").textContent = "Save"), 1400);
         refreshFiles();
       } catch (err) {
-        showRefineError("Error saving note: " + err.message);
+        showRefineError("Save error: " + err.message);
       } finally {
         updateSaveButton();
       }
@@ -1243,7 +1121,7 @@
       if (!text) return;
       await navigator.clipboard.writeText(text);
       $("copyBtn").textContent = "Copied!";
-      setTimeout(() => ($("copyBtn").textContent = "Copy Note"), 1500);
+      setTimeout(() => ($("copyBtn").textContent = "Copy"), 1400);
     });
 
     $("clearFeedBtn").addEventListener("click", () => {
@@ -1257,34 +1135,27 @@
 
     fetch("/api/refine/config")
       .then((r) => r.json())
-      .then((cfg) => {
-        state.envKeys = cfg;
-        syncAiSettingsUI();
-      })
+      .then((cfg) => { state.envKeys = cfg; syncAiSettingsUI(); })
       .catch(() => syncAiSettingsUI());
 
-    // Sync UI if a backend capture is already running (e.g. after page refresh)
     fetch("/api/status")
       .then((r) => r.json())
       .then((st) => {
         if (st && st.running && st.active) {
           state.mode = st.active.source_type || "live_caption";
+          $("captureMode").value = state.mode;
+          syncModeUI();
           state.activeNoteId = st.active.note_id || null;
           state.activeFilename = extractFilename(st.active.output_file);
           if (st.active.output_file) $("activeFileLabel").textContent = st.active.output_file;
-          document.querySelectorAll(".tab").forEach((b) => {
-            b.classList.toggle("active", b.dataset.mode === state.mode);
-          });
-          $("modeHint").innerHTML = HINTS[state.mode] || "";
-          $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
-          $("whisperSettings").style.display = state.mode === "live_caption" ? "none" : "block";
-          setStatus("live", state.mode === "live_caption" ? "Live · Built-in Live Caption" : "Live · Capturing");
-          setNoteBadge("preview", "Resumed active capture...");
+          setStatus("live", "Live");
+          setNoteBadge("preview", "Capturing...");
           connectEventsStream();
         }
       })
       .catch(() => {});
 
+    syncModeUI();
     refreshFiles();
   </script>
 </body>
