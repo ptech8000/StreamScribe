@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Video Transcriber</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #131924;
+      --surface-2: #1b2333;
+      --border: #273247;
+      --text: #e7edf7;
+      --muted: #93a3bc;
+      --accent: #fe2c55;
+      --accent-2: #25f4ee;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      box-shadow: 0 0 14px rgba(254, 44, 85, 0.55);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .status-pill.live .status-dot {
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 16px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .tab.active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border);
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 500;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    .field input:focus, .field select:focus {
+      border-color: var(--accent-2);
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: rgba(37, 244, 238, 0.06);
+      border: 1px solid rgba(37, 244, 238, 0.18);
+      border-radius: 8px;
+      padding: 9px 11px;
+      margin-bottom: 14px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button.primary {
+      flex: 1;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 11px 14px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    button.primary:hover { opacity: 0.92; }
+    button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+
+    button.secondary:hover { border-color: var(--muted); }
+    button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .meter-wrap {
+      margin-top: 12px;
+      display: none;
+    }
+    .meter-wrap.visible { display: block; }
+    .meter-bar-bg {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .meter-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-2), var(--accent));
+      transition: width 0.08s linear;
+    }
+
+    .transcript-feed {
+      min-height: 360px;
+      max-height: 520px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      max-width: 360px;
+      font-size: 0.9rem;
+    }
+
+    .segment {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+
+    .segment-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-bottom: 4px;
+    }
+
+    .segment-text {
+      font-size: 0.95rem;
+      color: var(--text);
+    }
+
+    .files-card {
+      margin-top: 20px;
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+    }
+
+    .file-name {
+      font-family: var(--mono);
+      font-weight: 600;
+      font-size: 0.88rem;
+      color: var(--accent-2);
+    }
+
+    .file-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .file-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .error-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      font-size: 0.84rem;
+    }
+    .error-banner.visible { display: block; }
+
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: min(860px, 92vw);
+      max-height: 82vh;
+      padding: 18px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    pre.json-view {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 60vh;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>Live Video Transcriber</h1>
+          <p class="subtitle">Capture live TikTok / video audio, transcribe locally with Whisper, and save to <code>user_data_&lt;platform&gt;.json</code></p>
+        </div>
+      </div>
+      <div id="statusPill" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="statusText">Idle</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Controls -->
+      <div class="card">
+        <h2>Capture Settings</h2>
+
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-mode="browser_tab">Browser Tab</button>
+          <button class="tab" data-mode="system_audio">System Audio</button>
+          <button class="tab" data-mode="stream_url">Stream URL</button>
+        </div>
+
+        <div id="modeHint" class="hint">
+          Click <strong>Start Capturing</strong>, pick the browser tab playing TikTok Live (or any video), and check <strong>"Share tab audio"</strong>.
+        </div>
+
+        <div id="streamUrlField" class="field" style="display:none;">
+          <label for="sourceUrl">TikTok Live URL or @username (or any live stream URL)</label>
+          <input id="sourceUrl" type="text" placeholder="https://www.tiktok.com/@username/live or @username" />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="platform">Platform (file name)</label>
+            <input id="platform" type="text" value="tiktok" placeholder="tiktok" />
+          </div>
+          <div class="field">
+            <label for="creator">Creator / Handle</label>
+            <input id="creator" type="text" placeholder="@username" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="title">Session Title (optional)</label>
+          <input id="title" type="text" placeholder="Evening live Q&A" />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="model">Whisper Model</label>
+            <select id="model">
+              <option value="tiny">tiny (fastest)</option>
+              <option value="base" selected>base (balanced)</option>
+              <option value="small">small (more accurate)</option>
+              <option value="medium">medium (high accuracy)</option>
+              <option value="large-v3">large-v3 (best, slower)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="language">Language</label>
+            <select id="language">
+              <option value="">Auto-detect</option>
+              <option value="en">English (en)</option>
+              <option value="es">Spanish (es)</option>
+              <option value="fr">French (fr)</option>
+              <option value="de">German (de)</option>
+              <option value="pt">Portuguese (pt)</option>
+              <option value="ar">Arabic (ar)</option>
+              <option value="hi">Hindi (hi)</option>
+              <option value="ja">Japanese (ja)</option>
+              <option value="ko">Korean (ko)</option>
+              <option value="zh">Chinese (zh)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="chunkSeconds">Chunk Interval (seconds): <strong id="chunkLabel">5s</strong></label>
+          <input id="chunkSeconds" type="range" min="3" max="15" value="5" />
+        </div>
+
+        <div class="btn-row">
+          <button id="startBtn" class="primary">Start Capturing</button>
+          <button id="stopBtn" class="secondary" disabled>Stop</button>
+        </div>
+
+        <div id="meterWrap" class="meter-wrap">
+          <div style="font-size:0.76rem; color:var(--muted); margin-bottom:4px;">Live Audio Level</div>
+          <div class="meter-bar-bg"><div id="meterBar" class="meter-bar"></div></div>
+        </div>
+
+        <div id="errorBanner" class="error-banner"></div>
+      </div>
+
+      <!-- Right: Live Transcript -->
+      <div>
+        <div class="card">
+          <h2>
+            <span>Live Transcript</span>
+            <span id="activeFileLabel" style="font-size:0.78rem; color:var(--accent-2); font-family:var(--mono);">data/user_data_tiktok.json</span>
+          </h2>
+          <div id="transcriptFeed" class="transcript-feed">
+            <div class="empty-state">
+              Transcript segments will appear here in real time and are saved automatically to <code>data/user_data_tiktok.json</code>.
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="copyBtn" class="secondary">Copy Transcript</button>
+            <button id="clearFeedBtn" class="secondary">Clear Feed</button>
+          </div>
+        </div>
+
+        <div class="card files-card">
+          <h2>
+            <span>Saved JSON Files</span>
+            <button id="refreshFilesBtn" class="secondary" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
+          </h2>
+          <div id="fileList" class="file-list">
+            <div class="file-meta">Loading saved files...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="jsonDialog">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <strong id="dialogTitle" style="font-family:var(--mono); color:var(--accent-2);">user_data_tiktok.json</strong>
+      <button id="closeDialogBtn" class="secondary" style="padding:5px 10px;">Close</button>
+    </div>
+    <pre id="jsonContent" class="json-view"></pre>
+  </dialog>
+
+  <script>
+    const state = {
+      mode: "browser_tab",
+      running: false,
+      ws: null,
+      mediaStream: null,
+      audioCtx: null,
+      processor: null,
+      sourceNode: null,
+      bufferQueue: [],
+      sampleRate: 16000,
+      pollTimer: null,
+      segments: [],
+    };
+
+    const HINTS = {
+      browser_tab: 'Click <strong>Start Capturing</strong>, pick the browser tab playing TikTok Live (or any video), and check <strong>"Share tab audio"</strong>.',
+      system_audio: 'Captures Windows system output audio (WASAPI loopback) directly on this PC — works for any app or browser playing live video.',
+      stream_url: 'Fetches the live stream directly using <code>yt-dlp</code> + <code>ffmpeg</code>. Works with TikTok Live URLs, <code>@username</code>, YouTube Live, Twitch, etc.',
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // Tab switching
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.running) return;
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        $("modeHint").innerHTML = HINTS[state.mode];
+        $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
+      });
+    });
+
+    $("platform").addEventListener("input", () => {
+      const p = ($("platform").value || "tiktok").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "tiktok";
+      $("activeFileLabel").textContent = `data/user_data_${p}.json`;
+    });
+
+    $("chunkSeconds").addEventListener("input", () => {
+      $("chunkLabel").textContent = `${$("chunkSeconds").value}s`;
+    });
+
+    function showError(msg) {
+      const el = $("errorBanner");
+      if (!msg) {
+        el.textContent = "";
+        el.classList.remove("visible");
+        return;
+      }
+      el.textContent = msg;
+      el.classList.add("visible");
+    }
+
+    function setStatus(live, text) {
+      state.running = live;
+      $("statusPill").classList.toggle("live", live);
+      $("statusText").textContent = text;
+      $("startBtn").disabled = live;
+      $("stopBtn").disabled = !live;
+    }
+
+    function appendSegmentUI(seg) {
+      const feed = $("transcriptFeed");
+      if (state.segments.length === 0) {
+        feed.innerHTML = "";
+      }
+      state.segments.push(seg);
+
+      const div = document.createElement("div");
+      div.className = "segment";
+      const mins = Math.floor((seg.offset_seconds || 0) / 60);
+      const secs = Math.floor((seg.offset_seconds || 0) % 60).toString().padStart(2, "0");
+      const conf = seg.confidence != null ? ` · conf ${Math.round(seg.confidence * 100)}%` : "";
+      div.innerHTML = `
+        <div class="segment-meta">
+          <span>#${seg.id} · ${mins}:${secs}</span>
+          <span>${seg.language || "auto"}${conf}</span>
+        </div>
+        <div class="segment-text"></div>
+      `;
+      div.querySelector(".segment-text").textContent = seg.text;
+      feed.appendChild(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function downsampleTo16k(float32Array, inputSampleRate) {
+      if (inputSampleRate === 16000) return float32Array;
+      const ratio = inputSampleRate / 16000;
+      const newLen = Math.round(float32Array.length / ratio);
+      const result = new Float32Array(newLen);
+      let offsetResult = 0;
+      let offsetBuffer = 0;
+      while (offsetResult < result.length) {
+        const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+        let accum = 0, count = 0;
+        for (let i = offsetBuffer; i < nextOffsetBuffer && i < float32Array.length; i++) {
+          accum += float32Array[i];
+          count++;
+        }
+        result[offsetResult] = count ? accum / count : 0;
+        offsetResult++;
+        offsetBuffer = nextOffsetBuffer;
+      }
+      return result;
+    }
+
+    async function startBrowserTabCapture() {
+      showError("");
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+      } catch (err) {
+        showError("Screen/tab capture was cancelled or denied: " + err.message);
+        return;
+      }
+
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) {
+        stream.getTracks().forEach((t) => t.stop());
+        showError('No audio track found. Make sure you check "Share tab audio" (or "Share system audio") in the picker.');
+        return;
+      }
+
+      const params = new URLSearchParams({
+        platform: $("platform").value.trim() || "tiktok",
+        creator: $("creator").value.trim(),
+        title: $("title").value.trim(),
+        model: $("model").value,
+        language: $("language").value,
+        chunk_seconds: $("chunkSeconds").value,
+      });
+
+      const wsProto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${wsProto}://${location.host}/ws/browser-audio?${params.toString()}`);
+      ws.binaryType = "arraybuffer";
+      state.ws = ws;
+      state.mediaStream = stream;
+
+      ws.onopen = () => {
+        setStatus(true, "Live · Browser Tab");
+        $("meterWrap").classList.add("visible");
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        state.audioCtx = audioCtx;
+        const source = audioCtx.createMediaStreamSource(new MediaStream(audioTracks));
+        const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+        state.sourceNode = source;
+        state.processor = processor;
+
+        processor.onaudioprocess = (e) => {
+          if (!state.running || ws.readyState !== WebSocket.OPEN) return;
+          const input = e.inputBuffer.getChannelData(0);
+          // Audio level meter
+          let sum = 0;
+          for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+          const rms = Math.sqrt(sum / input.length);
+          $("meterBar").style.width = `${Math.min(100, Math.round(rms * 350))}%`;
+
+          const downsampled = downsampleTo16k(input, audioCtx.sampleRate);
+          ws.send(downsampled.buffer);
+        };
+
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "session_started") {
+          $("activeFileLabel").textContent = msg.output_file;
+        } else if (msg.type === "segment") {
+          appendSegmentUI(msg.segment);
+          refreshFiles();
+        } else if (msg.type === "error") {
+          showError(msg.message);
+        }
+      };
+
+      ws.onerror = () => showError("WebSocket connection error.");
+      ws.onclose = () => {
+        if (state.running) stopCapture();
+      };
+
+      audioTracks[0].onended = () => stopCapture();
+    }
+
+    async function startBackendCapture() {
+      showError("");
+      const payload = {
+        source_type: state.mode,
+        source_url: $("sourceUrl").value.trim(),
+        platform: $("platform").value.trim() || "tiktok",
+        creator: $("creator").value.trim(),
+        title: $("title").value.trim(),
+        model: $("model").value,
+        language: $("language").value || null,
+        chunk_seconds: Number($("chunkSeconds").value),
+      };
+
+      if (state.mode === "stream_url" && !payload.source_url) {
+        showError("Please enter a TikTok Live URL, @username, or stream URL.");
+        return;
+      }
+
+      setStatus(true, "Starting...");
+      try {
+        const res = await fetch("/api/capture/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(false, "Idle");
+          showError(data.detail || "Failed to start capture.");
+          return;
+        }
+        $("activeFileLabel").textContent = data.output_file;
+        setStatus(true, state.mode === "system_audio" ? "Live · System Audio" : "Live · Stream URL");
+        connectEventsStream();
+      } catch (err) {
+        setStatus(false, "Idle");
+        showError("Could not reach server: " + err.message);
+      }
+    }
+
+    function connectEventsStream() {
+      const wsProto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${wsProto}://${location.host}/ws/events`);
+      state.ws = ws;
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "segment") {
+          appendSegmentUI(msg.segment);
+          refreshFiles();
+        } else if (msg.type === "error") {
+          showError(msg.message);
+        } else if (msg.type === "stopped") {
+          setStatus(false, "Idle");
+          refreshFiles();
+        }
+      };
+    }
+
+    async function stopCapture() {
+      $("meterWrap").classList.remove("visible");
+      $("meterBar").style.width = "0%";
+
+      if (state.processor) { state.processor.disconnect(); state.processor = null; }
+      if (state.sourceNode) { state.sourceNode.disconnect(); state.sourceNode = null; }
+      if (state.audioCtx) { await state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
+      if (state.mediaStream) {
+        state.mediaStream.getTracks().forEach((t) => t.stop());
+        state.mediaStream = null;
+      }
+      if (state.ws) {
+        try { state.ws.close(); } catch {}
+        state.ws = null;
+      }
+
+      if (state.mode !== "browser_tab") {
+        await fetch("/api/capture/stop", { method: "POST" }).catch(() => {});
+      }
+
+      setStatus(false, "Idle");
+      refreshFiles();
+    }
+
+    async function refreshFiles() {
+      try {
+        const res = await fetch("/api/files");
+        const data = await res.json();
+        const container = $("fileList");
+        if (!data.files || !data.files.length) {
+          container.innerHTML = '<div class="file-meta">No transcript files saved yet. Start a capture to create <code>user_data_tiktok.json</code>.</div>';
+          return;
+        }
+        container.innerHTML = "";
+        for (const f of data.files) {
+          const item = document.createElement("div");
+          item.className = "file-item";
+          const kb = (f.size_bytes / 1024).toFixed(1);
+          item.innerHTML = `
+            <div>
+              <div class="file-name">${f.filename}</div>
+              <div class="file-meta">${f.total_sessions} session(s) · ${f.total_segments} segment(s) · ${kb} KB</div>
+            </div>
+            <div class="file-actions">
+              <button class="secondary view-btn" style="padding:5px 10px; font-size:0.78rem;">View JSON</button>
+              <a href="/api/files/${encodeURIComponent(f.filename)}/download" download="${f.filename}" style="text-decoration:none;">
+                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">Download</button>
+              </a>
+            </div>
+          `;
+          item.querySelector(".view-btn").addEventListener("click", async () => {
+            const r = await fetch(`/api/files/${encodeURIComponent(f.filename)}`);
+            const j = await r.json();
+            $("dialogTitle").textContent = f.filename;
+            $("jsonContent").textContent = JSON.stringify(j, null, 2);
+            $("jsonDialog").showModal();
+          });
+          container.appendChild(item);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    $("startBtn").addEventListener("click", () => {
+      if (state.mode === "browser_tab") startBrowserTabCapture();
+      else startBackendCapture();
+    });
+
+    $("stopBtn").addEventListener("click", stopCapture);
+    $("refreshFilesBtn").addEventListener("click", refreshFiles);
+    $("closeDialogBtn").addEventListener("click", () => $("jsonDialog").close());
+
+    $("copyBtn").addEventListener("click", async () => {
+      const text = state.segments.map((s) => s.text).join(" ");
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      $("copyBtn").textContent = "Copied!";
+      setTimeout(() => ($("copyBtn").textContent = "Copy Transcript"), 1500);
+    });
+
+    $("clearFeedBtn").addEventListener("click", () => {
+      state.segments = [];
+      $("transcriptFeed").innerHTML = '<div class="empty-state">Feed cleared. Saved JSON files are untouched.</div>';
+    });
+
+    refreshFiles();
+  </script>
+</body>
+</html>
