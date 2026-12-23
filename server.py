@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from capture import (
+    capture_live_captions_loop,
     capture_stream_url_loop,
     capture_system_audio_loop,
     normalize_stream_url,
@@ -43,7 +44,7 @@ transcriber = LocalWhisperTranscriber()
 
 
 class CaptureStartRequest(BaseModel):
-    source_type: str = Field(..., pattern="^(system_audio|stream_url)$")
+    source_type: str = Field(..., pattern="^(live_caption|system_audio|stream_url)$")
     source_url: str = ""
     platform: str = "tiktok"
     creator: str = ""
@@ -122,7 +123,7 @@ class CaptureManager:
                 creator=creator,
                 title=title,
                 source_url=source_url,
-                model=req.model,
+                model="live_caption" if req.source_type == "live_caption" else req.model,
                 language=language,
                 output_file=req.output_file,
             )
@@ -172,6 +173,56 @@ class CaptureManager:
                 self.broadcast_threadsafe({"type": "error", "message": msg})
 
             def worker() -> None:
+                if req.source_type == "live_caption":
+                    started_at = time.monotonic()
+                    stitcher = None
+
+                    def handle_caption_text(_raw: str, full_text: str) -> None:
+                        dur = time.monotonic() - started_at
+                        updated = store.update_draft_text(
+                            path=out_path,
+                            note_id=note["id"],
+                            full_text=full_text,
+                            duration_seconds=dur,
+                            language=language,
+                            platform=note["platform"],
+                        )
+                        if updated:
+                            self.broadcast_threadsafe(
+                                {
+                                    "type": "preview",
+                                    "draft_note": updated["note"],
+                                    "word_count": updated["word_count"],
+                                    "language": language,
+                                }
+                            )
+
+                    def handle_caption_status(msg: str) -> None:
+                        self.broadcast_threadsafe({"type": "status", "message": msg})
+
+                    try:
+                        stitcher = capture_live_captions_loop(
+                            stop_event=stop_event,
+                            on_text=handle_caption_text,
+                            on_status=handle_caption_status,
+                            on_error=handle_error,
+                        )
+                    finally:
+                        final_text = stitcher.get_formatted_note() if stitcher else None
+                        total_dur = time.monotonic() - started_at
+                        saved = store.finalize_note(
+                            path=out_path,
+                            note_id=note["id"],
+                            full_text=final_text,
+                            duration_seconds=total_dur,
+                            language=language,
+                            platform=note["platform"],
+                        )
+                        if saved:
+                            self.broadcast_threadsafe({"type": "finalized", "note": saved})
+                        self.broadcast_threadsafe({"type": "stopped", "note_id": note["id"]})
+                    return
+
                 try:
                     if req.source_type == "system_audio":
                         capture_system_audio_loop(

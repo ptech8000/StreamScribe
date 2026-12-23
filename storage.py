@@ -258,6 +258,36 @@ class TranscriptStore:
             self._write_atomic_unlocked(path, data)
             return dict(note)
 
+    def update_draft_text(
+        self,
+        *,
+        path: Path,
+        note_id: str,
+        full_text: str,
+        duration_seconds: float | None = None,
+        language: str | None = None,
+        platform: str = "tiktok",
+    ) -> dict[str, Any] | None:
+        """Replace the in-progress draft note with the latest stitched Live Caption text."""
+        cleaned = (full_text or "").strip()
+        if not cleaned:
+            return None
+
+        with self._lock:
+            data = self._read_unlocked(path, platform)
+            note = next((n for n in data["notes"] if n.get("id") == note_id), None)
+            if note is None:
+                return None
+
+            note["note"] = cleaned
+            note["word_count"] = count_words(cleaned)
+            if duration_seconds is not None:
+                note["duration_seconds"] = round(float(duration_seconds), 2)
+            if language and note.get("language") in (None, "", "auto"):
+                note["language"] = language
+            self._write_atomic_unlocked(path, data)
+            return dict(note)
+
     def finalize_note(
         self,
         *,

@@ -6,7 +6,12 @@ import unittest
 
 import numpy as np
 
-from capture import detect_platform_from_url, normalize_stream_url
+from capture import (
+    LiveCaptionStitcher,
+    detect_platform_from_url,
+    format_plain_note_paragraphs,
+    normalize_stream_url,
+)
 from transcriber import (
     SAMPLE_RATE,
     SessionAudioBuffer,
@@ -31,6 +36,32 @@ class TestCaptureHelpers(unittest.TestCase):
         self.assertEqual(detect_platform_from_url("https://youtu.be/abc123"), "youtube")
         self.assertEqual(detect_platform_from_url("https://www.twitch.tv/someone"), "twitch")
         self.assertEqual(detect_platform_from_url("https://example.com/live.m3u8"), "live_stream")
+
+    def test_live_caption_stitcher(self) -> None:
+        s = LiveCaptionStitcher()
+        # Initial caption + trailing revision
+        s.update("My friend Philip came to the UK for the first")
+        s.update("My friend Philip came to the UK for the first time this year.")
+        self.assertEqual(s.get_text(), "My friend Philip came to the UK for the first time this year.")
+
+        # Rolling scroll (beginning scrolled off, new text added at end)
+        s.update("came to the UK for the first time this year. And of course I helped him settle in.")
+        self.assertEqual(
+            s.get_text(),
+            "My friend Philip came to the UK for the first time this year. And of course I helped him settle in.",
+        )
+
+        # Completely new video / reset -> paragraph break
+        s.update("Now let's talk about something completely different today.")
+        self.assertEqual(
+            s.get_text(),
+            "My friend Philip came to the UK for the first time this year. And of course I helped him settle in.\n\nNow let's talk about something completely different today.",
+        )
+
+    def test_format_plain_note_paragraphs(self) -> None:
+        text = "Sentence one. Sentence two. Sentence three. Sentence four."
+        formatted = format_plain_note_paragraphs(text, max_chars_per_paragraph=30)
+        self.assertIn("\n\n", formatted)
 
 
 class TestTranscriberHelpers(unittest.TestCase):

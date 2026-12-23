@@ -4,10 +4,11 @@ Capture audio from live videos (TikTok Live, YouTube Live, Twitch, Instagram, or
 
 ## Features
 
-- **3 Capture Modes**:
-  1. **Browser Tab Audio** (Web Dashboard) — Captures audio directly from your browser tab (`getDisplayMedia`) with zero OS audio setup and no platform anti-bot blocks.
-  2. **Windows System Audio (WASAPI Loopback)** — Captures whatever is playing through your speakers/headphones.
-  3. **Direct Live Stream URL / `@username`** — Resolves live streams via `yt-dlp` and pipes audio via bundled `ffmpeg` (`imageio-ffmpeg`).
+- **4 Capture Modes**:
+  1. **Built-in Live Caption** (Default, Windows) — Reads text directly from your laptop's **Chrome / Edge Live Caption** or **Windows 11 Live Captions** window in real time via Windows UI Automation, stitching rolling captions into one unbroken note with zero Whisper CPU load.
+  2. **Browser Tab Audio** (Web Dashboard) — Captures audio directly from your browser tab (`getDisplayMedia`) with zero OS audio setup and no platform anti-bot blocks.
+  3. **Windows System Audio (WASAPI Loopback)** — Captures whatever is playing through your speakers/headphones.
+  4. **Direct Live Stream URL / `@username`** — Resolves live streams via `yt-dlp` and pipes audio via bundled `ffmpeg` (`imageio-ffmpeg`).
 - **Live Preview + Full-Audio Finalization** — Shows live captions while recording, then automatically re-transcribes the complete uninterrupted audio on Stop (`beam_size=5`, `condition_on_previous_text=True`) to produce clean, unbroken sentences grouped into natural paragraphs.
 - **English Default (Configurable)** — Defaults to English (`en`) to prevent Whisper from misdetecting accents as other languages; switch to `auto` or another language anytime.
 - **Clean Note JSON + Training Exports** — Saves clean full-note JSON (no noisy 5-second chopped segments) with one-click export to **JSONL** (training-ready), **Markdown (`.md`)**, and **Plain Text (`.txt`)**.
@@ -26,6 +27,9 @@ python cli.py web
 ### CLI Examples
 
 ```powershell
+# Capture directly from Chrome / Windows built-in Live Caption (fastest & cleanest)
+python cli.py captions --platform tiktok --creator @username
+
 # Capture Windows system audio while watching TikTok Live
 python cli.py system --platform tiktok --creator @username --model base
 

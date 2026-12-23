@@ -169,7 +169,7 @@
 
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 6px;
       margin-bottom: 16px;
       background: var(--bg);
@@ -434,13 +434,14 @@
         <h2>Capture Settings</h2>
 
         <div class="tabs" role="tablist">
-          <button class="tab active" data-mode="browser_tab">Browser Tab</button>
+          <button class="tab active" data-mode="live_caption">Live Caption</button>
+          <button class="tab" data-mode="browser_tab">Browser Tab</button>
           <button class="tab" data-mode="system_audio">System Audio</button>
           <button class="tab" data-mode="stream_url">Stream URL</button>
         </div>
 
         <div id="modeHint" class="hint">
-          Click <strong>Start Capturing</strong>, pick the browser tab playing TikTok Live (or any video), and check <strong>"Share tab audio"</strong>.
+          Reads text directly from your laptop's built-in <strong>Chrome / Edge Live Caption</strong> or <strong>Windows 11 Live Captions</strong> window — instant, accurate, and zero Whisper CPU load.
         </div>
 
         <div id="streamUrlField" class="field" style="display:none;">
@@ -464,38 +465,40 @@
           <input id="title" type="text" placeholder="Evening live Q&A" />
         </div>
 
-        <div class="row-2">
-          <div class="field">
-            <label for="model">Whisper Model</label>
-            <select id="model">
-              <option value="tiny">tiny (fastest)</option>
-              <option value="base" selected>base (balanced)</option>
-              <option value="small">small (more accurate)</option>
-              <option value="medium">medium (high accuracy)</option>
-              <option value="large-v3">large-v3 (best, slower)</option>
-            </select>
+        <div id="whisperSettings" style="display:none;">
+          <div class="row-2">
+            <div class="field">
+              <label for="model">Whisper Model</label>
+              <select id="model">
+                <option value="tiny">tiny (fastest)</option>
+                <option value="base" selected>base (balanced)</option>
+                <option value="small">small (more accurate)</option>
+                <option value="medium">medium (high accuracy)</option>
+                <option value="large-v3">large-v3 (best, slower)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="language">Language</label>
+              <select id="language">
+                <option value="en" selected>English (en)</option>
+                <option value="auto">Auto-detect</option>
+                <option value="es">Spanish (es)</option>
+                <option value="fr">French (fr)</option>
+                <option value="de">German (de)</option>
+                <option value="pt">Portuguese (pt)</option>
+                <option value="ar">Arabic (ar)</option>
+                <option value="hi">Hindi (hi)</option>
+                <option value="ja">Japanese (ja)</option>
+                <option value="ko">Korean (ko)</option>
+                <option value="zh">Chinese (zh)</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="language">Language</label>
-            <select id="language">
-              <option value="en" selected>English (en)</option>
-              <option value="auto">Auto-detect</option>
-              <option value="es">Spanish (es)</option>
-              <option value="fr">French (fr)</option>
-              <option value="de">German (de)</option>
-              <option value="pt">Portuguese (pt)</option>
-              <option value="ar">Arabic (ar)</option>
-              <option value="hi">Hindi (hi)</option>
-              <option value="ja">Japanese (ja)</option>
-              <option value="ko">Korean (ko)</option>
-              <option value="zh">Chinese (zh)</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="field">
-          <label for="chunkSeconds">Chunk Interval (seconds): <strong id="chunkLabel">5s</strong></label>
-          <input id="chunkSeconds" type="range" min="3" max="15" value="5" />
+          <div class="field">
+            <label for="chunkSeconds">Chunk Interval (seconds): <strong id="chunkLabel">5s</strong></label>
+            <input id="chunkSeconds" type="range" min="3" max="15" value="5" />
+          </div>
         </div>
 
         <div class="btn-row">
@@ -552,7 +555,7 @@
 
   <script>
     const state = {
-      mode: "browser_tab",
+      mode: "live_caption",
       running: false,
       finalizing: false,
       ws: null,
@@ -565,6 +568,7 @@
     };
 
     const HINTS = {
+      live_caption: 'Reads text directly from your laptop\'s built-in <strong>Chrome / Edge Live Caption</strong> or <strong>Windows 11 Live Captions</strong> window — instant, accurate, and zero Whisper CPU load.',
       browser_tab: 'Click <strong>Start Capturing</strong>, pick the browser tab playing TikTok Live (or any video), and check <strong>"Share tab audio"</strong>.',
       system_audio: 'Captures Windows system output audio (WASAPI loopback) directly on this PC — works for any app or browser playing live video.',
       stream_url: 'Fetches the live stream directly using <code>yt-dlp</code> + <code>ffmpeg</code>. Works with TikTok Live URLs, <code>@username</code>, YouTube Live, Twitch, etc.',
@@ -575,12 +579,13 @@
     // Tab switching
     document.querySelectorAll(".tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (state.running) return;
+        if (state.running || state.finalizing) return;
         document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.mode = btn.dataset.mode;
         $("modeHint").innerHTML = HINTS[state.mode];
         $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
+        $("whisperSettings").style.display = state.mode === "live_caption" ? "none" : "block";
       });
     });
 
@@ -813,8 +818,17 @@
           return;
         }
         $("activeFileLabel").textContent = data.output_file;
-        setStatus("live", state.mode === "system_audio" ? "Live · System Audio" : "Live · Stream URL");
-        setNoteBadge("preview", "Live preview (polishes on Stop)");
+        const modeLabel =
+          state.mode === "live_caption"
+            ? "Live · Built-in Live Caption"
+            : state.mode === "system_audio"
+              ? "Live · System Audio"
+              : "Live · Stream URL";
+        setStatus("live", modeLabel);
+        setNoteBadge(
+          "preview",
+          state.mode === "live_caption" ? "Reading Live Caption..." : "Live preview (polishes on Stop)"
+        );
         renderNoteText("", false);
         connectEventsStream();
       } catch (err) {
@@ -831,7 +845,12 @@
         const msg = JSON.parse(event.data);
         if (msg.type === "preview") {
           renderNoteText(msg.draft_note || msg.text, false);
+          if (msg.word_count != null) {
+            setNoteBadge("preview", `Capturing · ${msg.word_count} words`);
+          }
           refreshFiles();
+        } else if (msg.type === "status") {
+          setNoteBadge("finalizing", msg.message);
         } else if (msg.type === "finalizing") {
           setStatus("finalizing", "Finalizing full note...");
           setNoteBadge("finalizing", "Polishing full note...");

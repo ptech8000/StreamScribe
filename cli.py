@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from capture import (
+    capture_live_captions_loop,
     capture_stream_url_loop,
     capture_system_audio_loop,
     normalize_stream_url,
@@ -169,6 +170,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--host", default="127.0.0.1", help="Host to bind (default: 127.0.0.1)")
     p_web.add_argument("--port", type=int, default=8765, help="Port to listen on (default: 8765)")
 
+    # captions (built-in Chrome / Windows Live Caption)
+    p_cap = sub.add_parser("captions", help="Capture text directly from Chrome or Windows built-in Live Caption")
+    p_cap.add_argument("--platform", default="tiktok", help="Platform label -> user_data_<platform>.json (default: tiktok)")
+    p_cap.add_argument("--creator", default="", help="Creator handle (e.g. @username)")
+    p_cap.add_argument("--title", default="", help="Optional note title")
+    p_cap.add_argument("--output", default=None, help="Custom output JSON filename/path")
+    p_cap.add_argument("--language", default=DEFAULT_LANGUAGE, help="Language tag (default: en)")
+
     # system
     p_sys = sub.add_parser("system", help="Capture Windows system audio (WASAPI loopback)")
     p_sys.add_argument("--platform", default="tiktok", help="Platform label -> user_data_<platform>.json (default: tiktok)")
@@ -211,6 +220,62 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"Starting StreamScribe dashboard at http://{args.host}:{args.port}")
         uvicorn.run("server:app", host=args.host, port=args.port, reload=False)
+        return 0
+
+    if args.command == "captions":
+        import time
+
+        store = TranscriptStore(data_dir=DATA_DIR)
+        note, out_path = store.create_note(
+            platform=args.platform,
+            source_type="live_caption",
+            creator=args.creator,
+            title=args.title,
+            model="live_caption",
+            language=args.language,
+            output_file=args.output,
+        )
+        print(f"Note started    : {note['id']}")
+        print(f"Saving JSON to  : {out_path}")
+        print("Listening to Chrome / Windows Live Caption... Press Ctrl+C to stop and save.\n")
+
+        stop_event = threading.Event()
+        started_at = time.monotonic()
+
+        def _handle_sigint(_signum: int, _frame: object) -> None:
+            if not stop_event.is_set():
+                print("\nStopping Live Caption capture and saving formatted note...")
+                stop_event.set()
+
+        signal.signal(signal.SIGINT, _handle_sigint)
+
+        def on_text(_raw: str, full_text: str) -> None:
+            updated = store.update_draft_text(
+                path=out_path,
+                note_id=note["id"],
+                full_text=full_text,
+                duration_seconds=time.monotonic() - started_at,
+                language=args.language,
+                platform=note["platform"],
+            )
+            if updated:
+                print(f"\rCaptured {updated['word_count']} words...", end="", flush=True)
+
+        stitcher = capture_live_captions_loop(
+            stop_event=stop_event,
+            on_text=on_text,
+            on_status=lambda m: print(f"[INFO] {m}", flush=True),
+            on_error=lambda m: print(f"[ERROR] {m}", file=sys.stderr),
+        )
+        saved = store.finalize_note(
+            path=out_path,
+            note_id=note["id"],
+            full_text=stitcher.get_formatted_note(),
+            duration_seconds=time.monotonic() - started_at,
+            language=args.language,
+            platform=note["platform"],
+        )
+        print(f"\nSaved finalized note ({saved['word_count'] if saved else 0} words) to {out_path}")
         return 0
 
     if args.command == "system":
