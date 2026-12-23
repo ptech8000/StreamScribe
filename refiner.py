@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -70,6 +71,7 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict, timeout: f
 def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-3.5-flash-lite") -> RefineResult:
     candidates_to_try = [model] if model != "gemini-3.5-flash-lite" else [
         "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
         "gemini-3.0-flash",
         "gemini-2.5-flash",
     ]
@@ -86,16 +88,26 @@ def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-3.5-flash-
                 "temperature": 0.2,
             },
         }
-        try:
-            data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
-            used_model = candidate_model
-            last_err = None
+        # Retry up to 2 times on transient 503/429/500 before falling back to next model
+        for attempt in range(2):
+            try:
+                data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+                used_model = candidate_model
+                last_err = None
+                break
+            except RuntimeError as exc:
+                last_err = exc
+                msg = str(exc)
+                if "(404)" in msg:
+                    break  # Model not available for this key; try next model immediately
+                if any(code in msg for code in ("(503)", "(429)", "(500)", "(502)", "(504)")):
+                    if attempt == 0:
+                        time.sleep(1.5)
+                        continue
+                    break  # Move on to fallback model
+                raise
+        if last_err is None:
             break
-        except RuntimeError as exc:
-            last_err = exc
-            if "(404)" in str(exc):
-                continue
-            raise
 
     if last_err is not None:
         raise last_err
