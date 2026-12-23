@@ -1,4 +1,4 @@
-# Live Video Transcriber
+# StreamScribe
 
 Capture audio from live videos (TikTok Live, YouTube Live, Twitch, Instagram, or any browser tab / system audio), transcribe locally and offline with **faster-whisper**, and save structured transcripts to `data/user_data_<platform>.json` (default: `data/user_data_tiktok.json`).
 

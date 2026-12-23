@@ -130,7 +130,7 @@ def _run_capture_cli(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="live-transcriber",
+        prog="streamscribe",
         description="Capture live video audio (TikTok, YouTube, system audio), transcribe locally with Whisper, and save to user_data_<platform>.json.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "web":
         import uvicorn
 
-        print(f"Starting Live Video Transcriber dashboard at http://{args.host}:{args.port}")
+        print(f"Starting StreamScribe dashboard at http://{args.host}:{args.port}")
         uvicorn.run("server:app", host=args.host, port=args.port, reload=False)
         return 0
 

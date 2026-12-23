@@ -26,7 +26,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 
-app = FastAPI(title="Live Video Transcriber", version="1.0.0")
+app = FastAPI(title="StreamScribe", version="1.0.0")
 store = TranscriptStore(data_dir=DATA_DIR)
 transcriber = LocalWhisperTranscriber()
 
