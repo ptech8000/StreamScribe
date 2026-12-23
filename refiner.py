@@ -67,16 +67,39 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict, timeout: f
         raise RuntimeError(f"Network error contacting AI API: {exc.reason}") from exc
 
 
-def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-2.5-flash") -> RefineResult:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    payload = {
-        "systemInstruction": {"parts": [{"text": REFINE_SYSTEM_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
-        "generationConfig": {
-            "temperature": 0.2,
-        },
-    }
-    data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-3.5-flash-lite") -> RefineResult:
+    candidates_to_try = [model] if model != "gemini-3.5-flash-lite" else [
+        "gemini-3.5-flash-lite",
+        "gemini-3.0-flash",
+        "gemini-2.5-flash",
+    ]
+    last_err: Exception | None = None
+    data: dict = {}
+    used_model = model
+
+    for candidate_model in candidates_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent?key={api_key}"
+        payload = {
+            "systemInstruction": {"parts": [{"text": REFINE_SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": text}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+            },
+        }
+        try:
+            data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+            used_model = candidate_model
+            last_err = None
+            break
+        except RuntimeError as exc:
+            last_err = exc
+            if "(404)" in str(exc):
+                continue
+            raise
+
+    if last_err is not None:
+        raise last_err
+
     candidates = data.get("candidates") or []
     if not candidates:
         raise RuntimeError("Gemini returned no candidates.")
@@ -84,7 +107,7 @@ def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-2.5-flash"
     refined = "".join(p.get("text", "") for p in parts).strip()
     if not refined:
         raise RuntimeError("Gemini returned an empty response.")
-    return RefineResult(refined_text=refined, provider="gemini", model=model)
+    return RefineResult(refined_text=refined, provider="gemini", model=used_model)
 
 
 def _refine_with_openai(text: str, api_key: str, model: str = "gpt-4o-mini") -> RefineResult:
@@ -145,7 +168,7 @@ def refine_note_text(
         )
 
     if prov == "gemini":
-        return _refine_with_gemini(pre_cleaned, key, model=model or "gemini-2.5-flash")
+        return _refine_with_gemini(pre_cleaned, key, model=model or "gemini-3.5-flash-lite")
     if prov == "openai":
         return _refine_with_openai(pre_cleaned, key, model=model or "gpt-4o-mini")
 
