@@ -68,46 +68,85 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict, timeout: f
         raise RuntimeError(f"Network error contacting AI API: {exc.reason}") from exc
 
 
+def _discover_gemini_models(api_key: str) -> list[str]:
+    """Query the Gemini API for models available to this API key that support generateContent."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return []
+
+    flash_models: list[str] = []
+    other_models: list[str] = []
+    for m in data.get("models") or []:
+        methods = m.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = (m.get("name") or "").removeprefix("models/")
+        if not name or "embedding" in name or "tts" in name or "image" in name or "audio" in name:
+            continue
+        if "flash" in name:
+            flash_models.append(name)
+        elif "gemini" in name or "gemma" in name:
+            other_models.append(name)
+
+    # Prefer newest flash models first, then other gemini/gemma models
+    flash_models.sort(reverse=True)
+    other_models.sort(reverse=True)
+    return flash_models + other_models
+
+
 def _refine_with_gemini(text: str, api_key: str, model: str = "gemini-3.5-flash-lite") -> RefineResult:
     candidates_to_try = [model] if model != "gemini-3.5-flash-lite" else [
         "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-3.0-flash",
         "gemini-2.5-flash",
     ]
     last_err: Exception | None = None
     data: dict = {}
     used_model = model
+    tried: set[str] = set()
 
-    for candidate_model in candidates_to_try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent?key={api_key}"
-        payload = {
-            "systemInstruction": {"parts": [{"text": REFINE_SYSTEM_PROMPT}]},
-            "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {
-                "temperature": 0.2,
-            },
-        }
-        # Retry up to 2 times on transient 503/429/500 before falling back to next model
-        for attempt in range(2):
-            try:
-                data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
-                used_model = candidate_model
-                last_err = None
-                break
-            except RuntimeError as exc:
-                last_err = exc
-                msg = str(exc)
-                if "(404)" in msg:
-                    break  # Model not available for this key; try next model immediately
-                if any(code in msg for code in ("(503)", "(429)", "(500)", "(502)", "(504)")):
-                    if attempt == 0:
-                        time.sleep(1.5)
-                        continue
-                    break  # Move on to fallback model
-                raise
-        if last_err is None:
-            break
+    def _try_list(model_list: list[str]) -> bool:
+        nonlocal last_err, data, used_model
+        for candidate_model in model_list:
+            if candidate_model in tried:
+                continue
+            tried.add(candidate_model)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent?key={api_key}"
+            payload = {
+                "systemInstruction": {"parts": [{"text": REFINE_SYSTEM_PROMPT}]},
+                "contents": [{"role": "user", "parts": [{"text": text}]}],
+                "generationConfig": {
+                    "temperature": 0.2,
+                },
+            }
+            for attempt in range(2):
+                try:
+                    data = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+                    used_model = candidate_model
+                    last_err = None
+                    return True
+                except RuntimeError as exc:
+                    last_err = exc
+                    msg = str(exc)
+                    if "(404)" in msg:
+                        break
+                    if any(code in msg for code in ("(503)", "(429)", "(500)", "(502)", "(504)")):
+                        if attempt == 0:
+                            time.sleep(1.5)
+                            continue
+                        break
+                    raise
+        return False
+
+    if not _try_list(candidates_to_try):
+        # Dynamically discover any other working models for this API key
+        discovered = _discover_gemini_models(api_key)
+        _try_list(discovered[:6])
 
     if last_err is not None:
         raise last_err
