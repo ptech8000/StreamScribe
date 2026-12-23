@@ -1,16 +1,17 @@
-"""FastAPI web dashboard and WebSocket server for Live Video Transcriber."""
+"""FastAPI web dashboard and WebSocket server for StreamScribe."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from capture import (
@@ -19,14 +20,24 @@ from capture import (
     normalize_stream_url,
     resolve_live_stream,
 )
-from storage import TranscriptStore
-from transcriber import SAMPLE_RATE, LocalWhisperTranscriber
+from storage import (
+    TranscriptStore,
+    export_jsonl,
+    export_markdown,
+    export_txt,
+)
+from transcriber import (
+    DEFAULT_LANGUAGE,
+    SAMPLE_RATE,
+    LocalWhisperTranscriber,
+    SessionAudioBuffer,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 
-app = FastAPI(title="StreamScribe", version="1.0.0")
+app = FastAPI(title="StreamScribe", version="2.0.0")
 store = TranscriptStore(data_dir=DATA_DIR)
 transcriber = LocalWhisperTranscriber()
 
@@ -38,7 +49,7 @@ class CaptureStartRequest(BaseModel):
     creator: str = ""
     title: str = ""
     model: str = "base"
-    language: str | None = None
+    language: str | None = DEFAULT_LANGUAGE
     chunk_seconds: float = Field(default=5.0, ge=2.0, le=30.0)
     output_file: str | None = None
 
@@ -91,6 +102,7 @@ class CaptureManager:
             title = req.title
             platform = req.platform or "tiktok"
             source_url = req.source_url
+            language = req.language if req.language is not None else DEFAULT_LANGUAGE
             stream_meta = None
 
             if req.source_type == "stream_url":
@@ -104,47 +116,55 @@ class CaptureManager:
                 if not req.platform:
                     platform = stream_meta.platform
 
-            session, out_path = store.create_session(
+            note, out_path = store.create_note(
                 platform=platform,
                 source_type=req.source_type,
                 creator=creator,
                 title=title,
                 source_url=source_url,
                 model=req.model,
-                language=req.language,
+                language=language,
                 output_file=req.output_file,
             )
 
             stop_event = threading.Event()
+            session_audio = SessionAudioBuffer()
             self._stop_event = stop_event
             self._active_info = {
-                "session_id": session["session_id"],
+                "note_id": note["id"],
                 "output_file": str(out_path.relative_to(BASE_DIR)) if out_path.is_relative_to(BASE_DIR) else str(out_path),
-                "platform": session["platform"],
+                "platform": note["platform"],
                 "source_type": req.source_type,
             }
 
             def handle_chunk(audio_f32: np.ndarray, offset: float, duration: float) -> None:
+                session_audio.append(audio_f32)
                 try:
                     result = transcriber.transcribe_chunk(
                         audio_f32,
                         model_size=req.model,
-                        language=req.language,
+                        language=language,
                     )
                     if result is None:
                         return
-                    seg = store.append_segment(
+                    updated = store.append_draft_text(
                         path=out_path,
-                        session_id=session["session_id"],
+                        note_id=note["id"],
                         text=result.text,
-                        offset_seconds=offset,
-                        duration_seconds=duration,
+                        duration_seconds=session_audio.duration_seconds,
                         language=result.language,
-                        confidence=result.confidence,
-                        platform=session["platform"],
+                        platform=note["platform"],
                     )
-                    if seg:
-                        self.broadcast_threadsafe({"type": "segment", "segment": seg})
+                    if updated:
+                        self.broadcast_threadsafe(
+                            {
+                                "type": "preview",
+                                "text": result.text,
+                                "draft_note": updated["note"],
+                                "offset_seconds": round(offset, 2),
+                                "language": result.language,
+                            }
+                        )
                 except Exception as exc:
                     self.broadcast_threadsafe({"type": "error", "message": f"Transcription error: {exc}"})
 
@@ -170,8 +190,38 @@ class CaptureManager:
                             on_error=handle_error,
                         )
                 finally:
-                    store.end_session(path=out_path, session_id=session["session_id"], platform=session["platform"])
-                    self.broadcast_threadsafe({"type": "stopped", "session_id": session["session_id"]})
+                    self.broadcast_threadsafe({"type": "finalizing", "note_id": note["id"]})
+                    final_text: str | None = None
+                    final_lang: str | None = None
+                    total_dur = session_audio.duration_seconds
+                    try:
+                        full_audio = session_audio.read_all()
+                        if full_audio.size >= SAMPLE_RATE // 2:
+                            full_res = transcriber.transcribe_full_audio(
+                                full_audio,
+                                model_size=req.model,
+                                language=language,
+                            )
+                            if full_res is not None:
+                                final_text = full_res.text
+                                final_lang = full_res.language
+                                total_dur = full_res.duration_seconds
+                    except Exception as exc:
+                        self.broadcast_threadsafe({"type": "error", "message": f"Finalization error: {exc}"})
+                    finally:
+                        session_audio.cleanup()
+
+                    saved = store.finalize_note(
+                        path=out_path,
+                        note_id=note["id"],
+                        full_text=final_text,
+                        duration_seconds=total_dur,
+                        language=final_lang,
+                        platform=note["platform"],
+                    )
+                    if saved:
+                        self.broadcast_threadsafe({"type": "finalized", "note": saved})
+                    self.broadcast_threadsafe({"type": "stopped", "note_id": note["id"]})
 
             self._thread = threading.Thread(target=worker, name="live-capture-worker", daemon=True)
             self._thread.start()
@@ -181,10 +231,8 @@ class CaptureManager:
         with self._lock:
             if self._stop_event:
                 self._stop_event.set()
-            thread = self._thread
-        if thread and thread.is_alive():
-            thread.join(timeout=4.0)
-        return {"status": "stopped"}
+            running = self.is_running
+        return {"status": "finalizing" if running else "stopped"}
 
     def status(self) -> dict[str, Any]:
         return {
@@ -248,6 +296,35 @@ async def download_file(filename: str) -> FileResponse:
     return FileResponse(path, media_type="application/json", filename=path.name)
 
 
+@app.get("/api/files/{filename}/export")
+async def export_file(
+    filename: str,
+    format: str = Query(default="jsonl", pattern="^(jsonl|md|txt)$"),
+) -> Response:
+    path = _safe_data_file(filename)
+    data = store.read_file(path, path.stem.replace("user_data_", ""))
+    stem = path.stem
+
+    if format == "jsonl":
+        content = export_jsonl(data)
+        media_type = "application/x-ndjson; charset=utf-8"
+        out_name = f"{stem}.jsonl"
+    elif format == "md":
+        content = export_markdown(data)
+        media_type = "text/markdown; charset=utf-8"
+        out_name = f"{stem}.md"
+    else:
+        content = export_txt(data)
+        media_type = "text/plain; charset=utf-8"
+        out_name = f"{stem}.txt"
+
+    return Response(
+        content=content.encode("utf-8"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{out_name}"'},
+    )
+
+
 @app.websocket("/ws/events")
 async def ws_events(websocket: WebSocket) -> None:
     await websocket.accept()
@@ -269,13 +346,14 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
     creator = params.get("creator") or ""
     title = params.get("title") or ""
     model = params.get("model") or "base"
-    language = params.get("language") or None
+    raw_lang = params.get("language")
+    language = raw_lang if raw_lang is not None and raw_lang.strip() else DEFAULT_LANGUAGE
     try:
         chunk_seconds = max(2.0, min(30.0, float(params.get("chunk_seconds") or "5")))
     except ValueError:
         chunk_seconds = 5.0
 
-    session, out_path = store.create_session(
+    note, out_path = store.create_note(
         platform=platform,
         source_type="browser_tab",
         creator=creator,
@@ -288,16 +366,18 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
     await websocket.send_json(
         {
             "type": "session_started",
-            "session_id": session["session_id"],
+            "note_id": note["id"],
             "output_file": rel_out,
         }
     )
 
     samples_per_chunk = int(SAMPLE_RATE * chunk_seconds)
-    audio_buffer = np.empty(0, dtype=np.float32)
+    preview_buffer = np.empty(0, dtype=np.float32)
+    session_audio = SessionAudioBuffer()
     started_at = time.monotonic()
+    finalized = False
 
-    async def process_audio(chunk: np.ndarray, offset: float, duration: float) -> None:
+    async def process_preview_chunk(chunk: np.ndarray, offset: float) -> None:
         result = await asyncio.to_thread(
             transcriber.transcribe_chunk,
             chunk,
@@ -306,61 +386,113 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
         )
         if result is None:
             return
-        seg = store.append_segment(
+        updated = store.append_draft_text(
             path=out_path,
-            session_id=session["session_id"],
+            note_id=note["id"],
             text=result.text,
-            offset_seconds=offset,
-            duration_seconds=duration,
+            duration_seconds=session_audio.duration_seconds,
             language=result.language,
-            confidence=result.confidence,
-            platform=session["platform"],
+            platform=note["platform"],
         )
-        if seg:
-            await websocket.send_json({"type": "segment", "segment": seg})
+        if updated:
+            await websocket.send_json(
+                {
+                    "type": "preview",
+                    "text": result.text,
+                    "draft_note": updated["note"],
+                    "offset_seconds": round(offset, 2),
+                    "language": result.language,
+                }
+            )
 
-    try:
-        while True:
-            data = await websocket.receive_bytes()
-            if not data:
-                continue
-            incoming = np.frombuffer(data, dtype=np.float32)
-            audio_buffer = np.concatenate((audio_buffer, incoming))
+    async def run_finalization(send_to_client: bool) -> None:
+        nonlocal finalized
+        if finalized:
+            return
+        finalized = True
 
-            while audio_buffer.size >= samples_per_chunk:
-                chunk = audio_buffer[:samples_per_chunk].copy()
-                audio_buffer = audio_buffer[samples_per_chunk:]
-                offset = max(0.0, (time.monotonic() - started_at) - chunk_seconds)
-                await process_audio(chunk, offset, chunk_seconds)
-    except WebSocketDisconnect:
-        # Flush remaining audio (>= 1 second) on disconnect
-        if audio_buffer.size >= SAMPLE_RATE:
+        if send_to_client:
             try:
-                duration = audio_buffer.size / SAMPLE_RATE
-                offset = max(0.0, (time.monotonic() - started_at) - duration)
-                result = await asyncio.to_thread(
-                    transcriber.transcribe_chunk,
-                    audio_buffer,
+                await websocket.send_json({"type": "finalizing", "note_id": note["id"]})
+            except Exception:
+                send_to_client = False
+
+        final_text: str | None = None
+        final_lang: str | None = None
+        total_dur = session_audio.duration_seconds
+
+        try:
+            full_audio = session_audio.read_all()
+            if full_audio.size >= SAMPLE_RATE // 2:
+                full_res = await asyncio.to_thread(
+                    transcriber.transcribe_full_audio,
+                    full_audio,
                     model_size=model,
                     language=language,
                 )
-                if result is not None:
-                    store.append_segment(
-                        path=out_path,
-                        session_id=session["session_id"],
-                        text=result.text,
-                        offset_seconds=offset,
-                        duration_seconds=duration,
-                        language=result.language,
-                        confidence=result.confidence,
-                        platform=session["platform"],
-                    )
+                if full_res is not None:
+                    final_text = full_res.text
+                    final_lang = full_res.language
+                    total_dur = full_res.duration_seconds
+        except Exception as exc:
+            if send_to_client:
+                try:
+                    await websocket.send_json({"type": "error", "message": f"Finalization error: {exc}"})
+                except Exception:
+                    pass
+        finally:
+            session_audio.cleanup()
+
+        saved = store.finalize_note(
+            path=out_path,
+            note_id=note["id"],
+            full_text=final_text,
+            duration_seconds=total_dur,
+            language=final_lang,
+            platform=note["platform"],
+        )
+        if send_to_client and saved:
+            try:
+                await websocket.send_json({"type": "finalized", "note": saved})
             except Exception:
                 pass
+
+    try:
+        while True:
+            msg = await websocket.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+
+            if msg.get("text"):
+                try:
+                    payload = json.loads(msg["text"])
+                except json.JSONDecodeError:
+                    payload = {}
+                if payload.get("type") == "stop":
+                    await run_finalization(send_to_client=True)
+                    await websocket.close()
+                    return
+                continue
+
+            data = msg.get("bytes")
+            if not data:
+                continue
+
+            incoming = np.frombuffer(data, dtype=np.float32)
+            session_audio.append(incoming)
+            preview_buffer = np.concatenate((preview_buffer, incoming))
+
+            while preview_buffer.size >= samples_per_chunk:
+                chunk = preview_buffer[:samples_per_chunk].copy()
+                preview_buffer = preview_buffer[samples_per_chunk:]
+                offset = max(0.0, (time.monotonic() - started_at) - chunk_seconds)
+                await process_preview_chunk(chunk, offset)
+    except WebSocketDisconnect:
+        pass
     except Exception as exc:
         try:
             await websocket.send_json({"type": "error", "message": str(exc)})
         except Exception:
             pass
     finally:
-        store.end_session(path=out_path, session_id=session["session_id"], platform=session["platform"])
+        await run_finalization(send_to_client=False)

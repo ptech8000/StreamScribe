@@ -99,6 +99,42 @@
       animation: pulse 1.2s infinite;
     }
 
+    .status-pill.finalizing .status-dot {
+      background: var(--warning);
+      box-shadow: 0 0 10px var(--warning);
+      animation: pulse 0.9s infinite;
+    }
+
+    .note-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      margin-left: 8px;
+    }
+    .note-badge.preview { color: var(--accent-2); border-color: rgba(37, 244, 238, 0.3); }
+    .note-badge.finalizing { color: var(--warning); border-color: rgba(245, 158, 11, 0.35); }
+    .note-badge.finalized { color: var(--success); border-color: rgba(34, 197, 94, 0.35); }
+
+    .note-document {
+      font-size: 0.96rem;
+      line-height: 1.72;
+      color: var(--text);
+      white-space: pre-wrap;
+      padding: 6px 4px;
+    }
+
+    .note-document p {
+      margin: 0 0 14px;
+    }
+    .note-document p:last-child {
+      margin-bottom: 0;
+    }
+
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.45; transform: scale(1.25); }
@@ -442,8 +478,8 @@
           <div class="field">
             <label for="language">Language</label>
             <select id="language">
-              <option value="">Auto-detect</option>
-              <option value="en">English (en)</option>
+              <option value="en" selected>English (en)</option>
+              <option value="auto">Auto-detect</option>
               <option value="es">Spanish (es)</option>
               <option value="fr">French (fr)</option>
               <option value="de">German (de)</option>
@@ -475,27 +511,27 @@
         <div id="errorBanner" class="error-banner"></div>
       </div>
 
-      <!-- Right: Live Transcript -->
+      <!-- Right: Full Note View -->
       <div>
         <div class="card">
           <h2>
-            <span>Live Transcript</span>
+            <span>Full Note <span id="noteBadge" class="note-badge">Ready</span></span>
             <span id="activeFileLabel" style="font-size:0.78rem; color:var(--accent-2); font-family:var(--mono);">data/user_data_tiktok.json</span>
           </h2>
           <div id="transcriptFeed" class="transcript-feed">
             <div class="empty-state">
-              Transcript segments will appear here in real time and are saved automatically to <code>data/user_data_tiktok.json</code>.
+              Live preview appears here while recording. When you click <strong>Stop</strong>, StreamScribe re-transcribes the complete audio into a clean, unbroken note saved to <code>data/user_data_tiktok.json</code>.
             </div>
           </div>
           <div class="btn-row">
-            <button id="copyBtn" class="secondary">Copy Transcript</button>
-            <button id="clearFeedBtn" class="secondary">Clear Feed</button>
+            <button id="copyBtn" class="secondary">Copy Note</button>
+            <button id="clearFeedBtn" class="secondary">Clear View</button>
           </div>
         </div>
 
         <div class="card files-card">
           <h2>
-            <span>Saved JSON Files</span>
+            <span>Saved Note Files &amp; Training Exports</span>
             <button id="refreshFilesBtn" class="secondary" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
           </h2>
           <div id="fileList" class="file-list">
@@ -518,15 +554,14 @@
     const state = {
       mode: "browser_tab",
       running: false,
+      finalizing: false,
       ws: null,
       mediaStream: null,
       audioCtx: null,
       processor: null,
       sourceNode: null,
-      bufferQueue: [],
       sampleRate: 16000,
-      pollTimer: null,
-      segments: [],
+      currentNoteText: "",
     };
 
     const HINTS = {
@@ -569,36 +604,44 @@
       el.classList.add("visible");
     }
 
-    function setStatus(live, text) {
-      state.running = live;
-      $("statusPill").classList.toggle("live", live);
+    function setStatus(modeState, text) {
+      // modeState: "idle" | "live" | "finalizing"
+      state.running = modeState === "live";
+      state.finalizing = modeState === "finalizing";
+      const pill = $("statusPill");
+      pill.classList.toggle("live", modeState === "live");
+      pill.classList.toggle("finalizing", modeState === "finalizing");
       $("statusText").textContent = text;
-      $("startBtn").disabled = live;
-      $("stopBtn").disabled = !live;
+      $("startBtn").disabled = modeState !== "idle";
+      $("stopBtn").disabled = modeState !== "live";
     }
 
-    function appendSegmentUI(seg) {
-      const feed = $("transcriptFeed");
-      if (state.segments.length === 0) {
-        feed.innerHTML = "";
-      }
-      state.segments.push(seg);
+    function setNoteBadge(kind, label) {
+      const badge = $("noteBadge");
+      badge.className = "note-badge" + (kind ? ` ${kind}` : "");
+      badge.textContent = label;
+    }
 
-      const div = document.createElement("div");
-      div.className = "segment";
-      const mins = Math.floor((seg.offset_seconds || 0) / 60);
-      const secs = Math.floor((seg.offset_seconds || 0) % 60).toString().padStart(2, "0");
-      const conf = seg.confidence != null ? ` · conf ${Math.round(seg.confidence * 100)}%` : "";
-      div.innerHTML = `
-        <div class="segment-meta">
-          <span>#${seg.id} · ${mins}:${secs}</span>
-          <span>${seg.language || "auto"}${conf}</span>
-        </div>
-        <div class="segment-text"></div>
-      `;
-      div.querySelector(".segment-text").textContent = seg.text;
-      feed.appendChild(div);
-      feed.scrollTop = feed.scrollHeight;
+    function renderNoteText(text, isFinalized) {
+      const feed = $("transcriptFeed");
+      state.currentNoteText = text || "";
+      if (!state.currentNoteText.trim()) {
+        feed.innerHTML = '<div class="empty-state">Waiting for speech...</div>';
+        return;
+      }
+      const doc = document.createElement("div");
+      doc.className = "note-document";
+      const paragraphs = state.currentNoteText.split(/\n{2,}/).filter((p) => p.trim());
+      for (const p of paragraphs) {
+        const el = document.createElement("p");
+        el.textContent = p.trim();
+        doc.appendChild(el);
+      }
+      feed.innerHTML = "";
+      feed.appendChild(doc);
+      if (!isFinalized) {
+        feed.scrollTop = feed.scrollHeight;
+      }
     }
 
     function downsampleTo16k(float32Array, inputSampleRate) {
@@ -662,7 +705,9 @@
       state.mediaStream = stream;
 
       ws.onopen = () => {
-        setStatus(true, "Live · Browser Tab");
+        setStatus("live", "Live · Browser Tab");
+        setNoteBadge("preview", "Live preview (polishes on Stop)");
+        renderNoteText("", false);
         $("meterWrap").classList.add("visible");
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -693,8 +738,18 @@
         const msg = JSON.parse(event.data);
         if (msg.type === "session_started") {
           $("activeFileLabel").textContent = msg.output_file;
-        } else if (msg.type === "segment") {
-          appendSegmentUI(msg.segment);
+        } else if (msg.type === "preview") {
+          renderNoteText(msg.draft_note || msg.text, false);
+          refreshFiles();
+        } else if (msg.type === "finalizing") {
+          setStatus("finalizing", "Finalizing full note...");
+          setNoteBadge("finalizing", "Polishing full note...");
+        } else if (msg.type === "finalized") {
+          const noteText = msg.note ? msg.note.note : state.currentNoteText;
+          const words = msg.note ? msg.note.word_count : 0;
+          renderNoteText(noteText, true);
+          setNoteBadge("finalized", `Finalized · ${words} words`);
+          setStatus("idle", "Idle");
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
@@ -703,10 +758,27 @@
 
       ws.onerror = () => showError("WebSocket connection error.");
       ws.onclose = () => {
-        if (state.running) stopCapture();
+        cleanupBrowserAudio();
+        state.ws = null;
+        if (state.running || state.finalizing) {
+          setStatus("idle", "Idle");
+          refreshFiles();
+        }
       };
 
       audioTracks[0].onended = () => stopCapture();
+    }
+
+    async function cleanupBrowserAudio() {
+      $("meterWrap").classList.remove("visible");
+      $("meterBar").style.width = "0%";
+      if (state.processor) { state.processor.disconnect(); state.processor = null; }
+      if (state.sourceNode) { state.sourceNode.disconnect(); state.sourceNode = null; }
+      if (state.audioCtx) { await state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
+      if (state.mediaStream) {
+        state.mediaStream.getTracks().forEach((t) => t.stop());
+        state.mediaStream = null;
+      }
     }
 
     async function startBackendCapture() {
@@ -718,7 +790,7 @@
         creator: $("creator").value.trim(),
         title: $("title").value.trim(),
         model: $("model").value,
-        language: $("language").value || null,
+        language: $("language").value || "en",
         chunk_seconds: Number($("chunkSeconds").value),
       };
 
@@ -727,7 +799,7 @@
         return;
       }
 
-      setStatus(true, "Starting...");
+      setStatus("live", "Starting...");
       try {
         const res = await fetch("/api/capture/start", {
           method: "POST",
@@ -736,15 +808,17 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setStatus(false, "Idle");
+          setStatus("idle", "Idle");
           showError(data.detail || "Failed to start capture.");
           return;
         }
         $("activeFileLabel").textContent = data.output_file;
-        setStatus(true, state.mode === "system_audio" ? "Live · System Audio" : "Live · Stream URL");
+        setStatus("live", state.mode === "system_audio" ? "Live · System Audio" : "Live · Stream URL");
+        setNoteBadge("preview", "Live preview (polishes on Stop)");
+        renderNoteText("", false);
         connectEventsStream();
       } catch (err) {
-        setStatus(false, "Idle");
+        setStatus("idle", "Idle");
         showError("Could not reach server: " + err.message);
       }
     }
@@ -755,40 +829,45 @@
       state.ws = ws;
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
-        if (msg.type === "segment") {
-          appendSegmentUI(msg.segment);
+        if (msg.type === "preview") {
+          renderNoteText(msg.draft_note || msg.text, false);
+          refreshFiles();
+        } else if (msg.type === "finalizing") {
+          setStatus("finalizing", "Finalizing full note...");
+          setNoteBadge("finalizing", "Polishing full note...");
+        } else if (msg.type === "finalized") {
+          const noteText = msg.note ? msg.note.note : state.currentNoteText;
+          const words = msg.note ? msg.note.word_count : 0;
+          renderNoteText(noteText, true);
+          setNoteBadge("finalized", `Finalized · ${words} words`);
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
         } else if (msg.type === "stopped") {
-          setStatus(false, "Idle");
+          setStatus("idle", "Idle");
+          if (state.ws) { try { state.ws.close(); } catch {} state.ws = null; }
           refreshFiles();
         }
       };
     }
 
     async function stopCapture() {
-      $("meterWrap").classList.remove("visible");
-      $("meterBar").style.width = "0%";
-
-      if (state.processor) { state.processor.disconnect(); state.processor = null; }
-      if (state.sourceNode) { state.sourceNode.disconnect(); state.sourceNode = null; }
-      if (state.audioCtx) { await state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
-      if (state.mediaStream) {
-        state.mediaStream.getTracks().forEach((t) => t.stop());
-        state.mediaStream = null;
-      }
-      if (state.ws) {
-        try { state.ws.close(); } catch {}
-        state.ws = null;
+      if (state.mode === "browser_tab") {
+        await cleanupBrowserAudio();
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          setStatus("finalizing", "Finalizing full note...");
+          setNoteBadge("finalizing", "Polishing full note...");
+          state.ws.send(JSON.stringify({ type: "stop" }));
+          return;
+        }
+        setStatus("idle", "Idle");
+        refreshFiles();
+        return;
       }
 
-      if (state.mode !== "browser_tab") {
-        await fetch("/api/capture/stop", { method: "POST" }).catch(() => {});
-      }
-
-      setStatus(false, "Idle");
-      refreshFiles();
+      setStatus("finalizing", "Finalizing full note...");
+      setNoteBadge("finalizing", "Polishing full note...");
+      await fetch("/api/capture/stop", { method: "POST" }).catch(() => {});
     }
 
     async function refreshFiles() {
@@ -808,12 +887,21 @@
           item.innerHTML = `
             <div>
               <div class="file-name">${f.filename}</div>
-              <div class="file-meta">${f.total_sessions} session(s) · ${f.total_segments} segment(s) · ${kb} KB</div>
+              <div class="file-meta">${f.total_notes} note(s) · ${f.total_words} words · ${kb} KB</div>
             </div>
             <div class="file-actions">
-              <button class="secondary view-btn" style="padding:5px 10px; font-size:0.78rem;">View JSON</button>
+              <button class="secondary view-btn" style="padding:5px 10px; font-size:0.78rem;">View</button>
               <a href="/api/files/${encodeURIComponent(f.filename)}/download" download="${f.filename}" style="text-decoration:none;">
-                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">Download</button>
+                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">JSON</button>
+              </a>
+              <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=jsonl" style="text-decoration:none;">
+                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">JSONL</button>
+              </a>
+              <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=md" style="text-decoration:none;">
+                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">MD</button>
+              </a>
+              <a href="/api/files/${encodeURIComponent(f.filename)}/export?format=txt" style="text-decoration:none;">
+                <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">TXT</button>
               </a>
             </div>
           `;
@@ -841,16 +929,17 @@
     $("closeDialogBtn").addEventListener("click", () => $("jsonDialog").close());
 
     $("copyBtn").addEventListener("click", async () => {
-      const text = state.segments.map((s) => s.text).join(" ");
+      const text = state.currentNoteText.trim();
       if (!text) return;
       await navigator.clipboard.writeText(text);
       $("copyBtn").textContent = "Copied!";
-      setTimeout(() => ($("copyBtn").textContent = "Copy Transcript"), 1500);
+      setTimeout(() => ($("copyBtn").textContent = "Copy Note"), 1500);
     });
 
     $("clearFeedBtn").addEventListener("click", () => {
-      state.segments = [];
-      $("transcriptFeed").innerHTML = '<div class="empty-state">Feed cleared. Saved JSON files are untouched.</div>';
+      state.currentNoteText = "";
+      setNoteBadge("", "Ready");
+      $("transcriptFeed").innerHTML = '<div class="empty-state">View cleared. Saved note files are untouched.</div>';
     });
 
     refreshFiles();

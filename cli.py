@@ -1,4 +1,4 @@
-"""Command-line interface for Live Video Transcriber."""
+"""Command-line interface for StreamScribe."""
 
 from __future__ import annotations
 
@@ -16,8 +16,13 @@ from capture import (
     normalize_stream_url,
     resolve_live_stream,
 )
-from storage import TranscriptStore
-from transcriber import LocalWhisperTranscriber
+from storage import TranscriptStore, export_jsonl, export_markdown, export_txt
+from transcriber import (
+    DEFAULT_LANGUAGE,
+    SAMPLE_RATE,
+    LocalWhisperTranscriber,
+    SessionAudioBuffer,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -31,7 +36,7 @@ def _run_capture_cli(
     title: str,
     source_url: str,
     model: str,
-    language: str | None,
+    language: str,
     chunk_seconds: float,
     output_file: str | None,
 ) -> int:
@@ -53,7 +58,7 @@ def _run_capture_cli(
         if not platform:
             platform = stream_meta.platform
 
-    session, out_path = store.create_session(
+    note, out_path = store.create_note(
         platform=platform or "tiktok",
         source_type=source_type,
         creator=creator,
@@ -64,21 +69,23 @@ def _run_capture_cli(
         output_file=output_file,
     )
 
-    print(f"Session started : {session['session_id']}")
+    print(f"Note started    : {note['id']}")
     print(f"Saving JSON to  : {out_path}")
-    print(f"Whisper model   : {model} (language={language or 'auto'}, chunk={chunk_seconds}s)")
-    print("Press Ctrl+C to stop capturing.\n")
+    print(f"Whisper model   : {model} (language={language}, preview_chunk={chunk_seconds}s)")
+    print("Press Ctrl+C to stop and finalize the full clean note.\n")
 
     stop_event = threading.Event()
+    session_audio = SessionAudioBuffer()
 
     def _handle_sigint(_signum: int, _frame: object) -> None:
         if not stop_event.is_set():
-            print("\nStopping capture and saving session...")
+            print("\nStopping capture and finalizing full note from complete audio...")
             stop_event.set()
 
     signal.signal(signal.SIGINT, _handle_sigint)
 
-    def on_chunk(audio_f32: np.ndarray, offset: float, duration: float) -> None:
+    def on_chunk(audio_f32: np.ndarray, offset: float, _duration: float) -> None:
+        session_audio.append(audio_f32)
         result = transcriber.transcribe_chunk(
             audio_f32,
             model_size=model,
@@ -86,20 +93,17 @@ def _run_capture_cli(
         )
         if result is None:
             return
-        seg = store.append_segment(
+        store.append_draft_text(
             path=out_path,
-            session_id=session["session_id"],
+            note_id=note["id"],
             text=result.text,
-            offset_seconds=offset,
-            duration_seconds=duration,
+            duration_seconds=session_audio.duration_seconds,
             language=result.language,
-            confidence=result.confidence,
-            platform=session["platform"],
+            platform=note["platform"],
         )
-        if seg:
-            mins = int(seg["offset_seconds"] // 60)
-            secs = int(seg["offset_seconds"] % 60)
-            print(f"[{mins:02d}:{secs:02d}] ({seg['language']}) {seg['text']}", flush=True)
+        mins = int(offset // 60)
+        secs = int(offset % 60)
+        print(f"[preview {mins:02d}:{secs:02d}] {result.text}", flush=True)
 
     def on_error(msg: str) -> None:
         print(f"[ERROR] {msg}", file=sys.stderr)
@@ -122,8 +126,33 @@ def _run_capture_cli(
                 on_error=on_error,
             )
     finally:
-        store.end_session(path=out_path, session_id=session["session_id"], platform=session["platform"])
-        print(f"Saved transcript to {out_path}")
+        final_text: str | None = None
+        final_lang: str | None = None
+        total_dur = session_audio.duration_seconds
+        try:
+            full_audio = session_audio.read_all()
+            if full_audio.size >= SAMPLE_RATE // 2:
+                full_res = transcriber.transcribe_full_audio(
+                    full_audio,
+                    model_size=model,
+                    language=language,
+                )
+                if full_res is not None:
+                    final_text = full_res.text
+                    final_lang = full_res.language
+                    total_dur = full_res.duration_seconds
+        finally:
+            session_audio.cleanup()
+
+        saved = store.finalize_note(
+            path=out_path,
+            note_id=note["id"],
+            full_text=final_text,
+            duration_seconds=total_dur,
+            language=final_lang,
+            platform=note["platform"],
+        )
+        print(f"\nSaved finalized note ({saved['word_count'] if saved else 0} words) to {out_path}")
 
     return 0
 
@@ -131,7 +160,7 @@ def _run_capture_cli(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="streamscribe",
-        description="Capture live video audio (TikTok, YouTube, system audio), transcribe locally with Whisper, and save to user_data_<platform>.json.",
+        description="Capture live video audio (TikTok, YouTube, system audio), transcribe locally with Whisper into clean notes, and export for model training.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -144,25 +173,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_sys = sub.add_parser("system", help="Capture Windows system audio (WASAPI loopback)")
     p_sys.add_argument("--platform", default="tiktok", help="Platform label -> user_data_<platform>.json (default: tiktok)")
     p_sys.add_argument("--creator", default="", help="Creator handle (e.g. @username)")
-    p_sys.add_argument("--title", default="", help="Optional session title")
+    p_sys.add_argument("--title", default="", help="Optional note title")
     p_sys.add_argument("--output", default=None, help="Custom output JSON filename/path")
     p_sys.add_argument("--model", default="base", choices=["tiny", "base", "small", "medium", "large-v3"], help="Whisper model size")
-    p_sys.add_argument("--language", default=None, help="Language code (e.g. en, es) or omit for auto-detect")
-    p_sys.add_argument("--chunk", type=float, default=5.0, help="Seconds per transcription chunk (default: 5)")
+    p_sys.add_argument("--language", default=DEFAULT_LANGUAGE, help="Language code (default: en; use 'auto' for auto-detect)")
+    p_sys.add_argument("--chunk", type=float, default=5.0, help="Seconds per live preview chunk (default: 5)")
 
     # stream
     p_stream = sub.add_parser("stream", help="Capture a live stream URL or TikTok @username directly")
     p_stream.add_argument("url", help="TikTok Live URL, @username, or any yt-dlp supported live stream URL")
     p_stream.add_argument("--platform", default="tiktok", help="Platform label -> user_data_<platform>.json (default: tiktok)")
     p_stream.add_argument("--creator", default="", help="Creator handle override")
-    p_stream.add_argument("--title", default="", help="Optional session title override")
+    p_stream.add_argument("--title", default="", help="Optional note title override")
     p_stream.add_argument("--output", default=None, help="Custom output JSON filename/path")
     p_stream.add_argument("--model", default="base", choices=["tiny", "base", "small", "medium", "large-v3"], help="Whisper model size")
-    p_stream.add_argument("--language", default=None, help="Language code (e.g. en, es) or omit for auto-detect")
-    p_stream.add_argument("--chunk", type=float, default=5.0, help="Seconds per transcription chunk (default: 5)")
+    p_stream.add_argument("--language", default=DEFAULT_LANGUAGE, help="Language code (default: en; use 'auto' for auto-detect)")
+    p_stream.add_argument("--chunk", type=float, default=5.0, help="Seconds per live preview chunk (default: 5)")
 
     # list
-    sub.add_parser("list", help="List saved transcript JSON files")
+    sub.add_parser("list", help="List saved note JSON files")
+
+    # export
+    p_exp = sub.add_parser("export", help="Export a saved note JSON file to jsonl, md, or txt")
+    p_exp.add_argument("file", help="Filename in data/ (e.g. user_data_tiktok.json) or full path")
+    p_exp.add_argument("--format", default="jsonl", choices=["jsonl", "md", "txt"], help="Export format (default: jsonl)")
+    p_exp.add_argument("--out", default=None, help="Output file path (default: same stem with new extension)")
 
     return parser
 
@@ -208,10 +243,30 @@ def main(argv: list[str] | None = None) -> int:
         store = TranscriptStore(data_dir=DATA_DIR)
         files = store.list_files()
         if not files:
-            print("No transcript JSON files saved yet.")
+            print("No note JSON files saved yet.")
             return 0
         for f in files:
-            print(f"{f['filename']}  |  sessions={f['total_sessions']}  segments={f['total_segments']}  ({f['size_bytes']} bytes)")
+            print(f"{f['filename']}  |  notes={f['total_notes']}  words={f['total_words']}  ({f['size_bytes']} bytes)")
+        return 0
+
+    if args.command == "export":
+        store = TranscriptStore(data_dir=DATA_DIR)
+        src = Path(args.file)
+        if not src.exists():
+            src = DATA_DIR / args.file
+        if not src.exists():
+            print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
+            return 1
+        data = store.read_file(src, src.stem.replace("user_data_", ""))
+        if args.format == "jsonl":
+            content = export_jsonl(data)
+        elif args.format == "md":
+            content = export_markdown(data)
+        else:
+            content = export_txt(data)
+        out_path = Path(args.out) if args.out else src.with_suffix(f".{args.format}")
+        out_path.write_text(content, encoding="utf-8")
+        print(f"Exported {out_path}")
         return 0
 
     return 1

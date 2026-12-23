@@ -1,10 +1,18 @@
-"""Unit tests for capture helpers and FastAPI routes."""
+"""Unit tests for capture helpers, paragraph formatting, and audio buffering."""
 
 from __future__ import annotations
 
 import unittest
 
+import numpy as np
+
 from capture import detect_platform_from_url, normalize_stream_url
+from transcriber import (
+    SAMPLE_RATE,
+    SessionAudioBuffer,
+    format_segments_as_note,
+    normalize_language,
+)
 
 
 class TestCaptureHelpers(unittest.TestCase):
@@ -23,6 +31,39 @@ class TestCaptureHelpers(unittest.TestCase):
         self.assertEqual(detect_platform_from_url("https://youtu.be/abc123"), "youtube")
         self.assertEqual(detect_platform_from_url("https://www.twitch.tv/someone"), "twitch")
         self.assertEqual(detect_platform_from_url("https://example.com/live.m3u8"), "live_stream")
+
+
+class TestTranscriberHelpers(unittest.TestCase):
+    def test_normalize_language(self) -> None:
+        self.assertEqual(normalize_language(None), "en")
+        self.assertEqual(normalize_language("en"), "en")
+        self.assertIsNone(normalize_language("auto"))
+        self.assertIsNone(normalize_language(""))
+
+    def test_format_segments_as_note(self) -> None:
+        segs = [
+            (0.0, 2.0, "Hello everyone."),
+            (2.2, 4.5, "Welcome to the stream."),
+            (7.0, 9.5, "Now let's talk about a new topic."),
+        ]
+        note = format_segments_as_note(segs, paragraph_pause_seconds=1.6)
+        self.assertEqual(
+            note,
+            "Hello everyone. Welcome to the stream.\n\nNow let's talk about a new topic.",
+        )
+
+    def test_session_audio_buffer(self) -> None:
+        buf = SessionAudioBuffer()
+        try:
+            a = np.ones(SAMPLE_RATE, dtype=np.float32) * 0.25
+            b = np.ones(SAMPLE_RATE // 2, dtype=np.float32) * -0.25
+            buf.append(a)
+            buf.append(b)
+            self.assertAlmostEqual(buf.duration_seconds, 1.5, places=3)
+            combined = buf.read_all()
+            self.assertEqual(combined.size, SAMPLE_RATE + SAMPLE_RATE // 2)
+        finally:
+            buf.cleanup()
 
 
 if __name__ == "__main__":
