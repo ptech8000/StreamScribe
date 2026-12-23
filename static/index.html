@@ -1226,6 +1226,28 @@
       })
       .catch(() => syncAiSettingsUI());
 
+    // Sync UI if a backend capture is already running (e.g. after page refresh)
+    fetch("/api/status")
+      .then((r) => r.json())
+      .then((st) => {
+        if (st && st.running && st.active) {
+          state.mode = st.active.source_type || "live_caption";
+          state.activeNoteId = st.active.note_id || null;
+          state.activeFilename = extractFilename(st.active.output_file);
+          if (st.active.output_file) $("activeFileLabel").textContent = st.active.output_file;
+          document.querySelectorAll(".tab").forEach((b) => {
+            b.classList.toggle("active", b.dataset.mode === state.mode);
+          });
+          $("modeHint").innerHTML = HINTS[state.mode] || "";
+          $("streamUrlField").style.display = state.mode === "stream_url" ? "block" : "none";
+          $("whisperSettings").style.display = state.mode === "live_caption" ? "none" : "block";
+          setStatus("live", state.mode === "live_caption" ? "Live · Built-in Live Caption" : "Live · Capturing");
+          setNoteBadge("preview", "Resumed active capture...");
+          connectEventsStream();
+        }
+      })
+      .catch(() => {});
+
     refreshFiles();
   </script>
 </body>

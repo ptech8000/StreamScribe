@@ -114,9 +114,19 @@ class CaptureManager:
             self._event_clients.discard(ws)
 
     def start(self, req: CaptureStartRequest) -> dict[str, Any]:
+        # Gracefully stop any stale running capture (e.g. after a browser refresh)
+        old_thread: threading.Thread | None = None
         with self._lock:
             if self.is_running:
-                raise HTTPException(status_code=409, detail="A capture session is already running. Stop it first.")
+                if self._stop_event:
+                    self._stop_event.set()
+                old_thread = self._thread
+        if old_thread and old_thread.is_alive():
+            old_thread.join(timeout=4.0)
+
+        with self._lock:
+            if self.is_running:
+                raise HTTPException(status_code=409, detail="Previous capture is still stopping. Try again in a moment.")
 
             creator = req.creator
             title = req.title
