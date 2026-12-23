@@ -944,23 +944,30 @@
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         if (msg.type === "preview") {
+          if (state.noteRefined) return;
           renderNoteText(msg.draft_note || msg.text, false);
           if (msg.word_count != null) {
             setNoteBadge("preview", `Capturing · ${msg.word_count} words`);
           }
           refreshFiles();
         } else if (msg.type === "status") {
-          setNoteBadge("finalizing", msg.message);
+          if (!state.noteRefined) setNoteBadge("finalizing", msg.message);
         } else if (msg.type === "finalizing") {
+          if (state.noteRefined) return;
           setStatus("finalizing", "Finalizing full note...");
           setNoteBadge("finalizing", "Polishing full note...");
         } else if (msg.type === "finalized") {
-          const noteText = msg.note ? msg.note.note : state.currentNoteText;
-          const words = msg.note ? msg.note.word_count : 0;
           if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
           setStatus("idle", "Idle");
-          renderNoteText(noteText, true);
-          setNoteBadge("finalized", `Finalized · ${words} words`);
+          if (!state.noteRefined) {
+            const noteText = msg.note ? msg.note.note : state.currentNoteText;
+            const words = msg.note ? msg.note.word_count : 0;
+            renderNoteText(noteText, true);
+            setNoteBadge("finalized", `Finalized · ${words} words`);
+          } else {
+            $("noteEditor").readOnly = false;
+            updateSaveButton();
+          }
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
@@ -1116,6 +1123,18 @@
         return;
       }
 
+      // If still recording, stop capture automatically so Save Note is enabled and live captions won't overwrite refinement
+      if (state.running) {
+        state.noteRefined = true;
+        if (state.mode === "browser_tab") {
+          await cleanupBrowserAudio();
+          if (state.ws) { try { state.ws.close(); } catch {} state.ws = null; }
+        } else {
+          await fetch("/api/capture/stop", { method: "POST" }).catch(() => {});
+        }
+        setStatus("idle", "Idle");
+      }
+
       $("refineBtn").disabled = true;
       $("refineBtn").textContent = "Refining...";
       setNoteBadge("finalizing", "Refining with AI...");
@@ -1133,7 +1152,10 @@
           return;
         }
         state.noteRefined = true;
+        setStatus("idle", "Idle");
         renderNoteText(data.refined_text, true);
+        $("noteEditor").readOnly = false;
+        updateSaveButton();
         setNoteBadge("finalized", `Refined (${data.provider}) · ${data.word_count} words · Click Save`);
       } catch (err) {
         showRefineError("Error refining note: " + err.message);

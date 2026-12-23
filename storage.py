@@ -347,6 +347,9 @@ class TranscriptStore:
                 note["creator"] = creator.strip()
             if refined is True:
                 note["refined"] = True
+            if not note.get("ended_at"):
+                note["ended_at"] = utc_now_iso()
+            note["status"] = "finalized"
             self._write_atomic_unlocked(path, data)
             return dict(note)
 
