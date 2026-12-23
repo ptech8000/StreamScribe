@@ -12,6 +12,7 @@ from capture import (
     format_plain_note_paragraphs,
     normalize_stream_url,
 )
+from refiner import basic_local_cleanup, refine_note_text
 from transcriber import (
     SAMPLE_RATE,
     SessionAudioBuffer,
@@ -95,6 +96,18 @@ class TestTranscriberHelpers(unittest.TestCase):
             self.assertEqual(combined.size, SAMPLE_RATE + SAMPLE_RATE // 2)
         finally:
             buf.cleanup()
+
+
+class TestRefiner(unittest.TestCase):
+    def test_basic_local_cleanup(self) -> None:
+        raw = "of having a come of having a come nervous system .This is  clean."
+        cleaned = basic_local_cleanup(raw)
+        self.assertEqual(cleaned, "of having a come nervous system. This is clean.")
+
+    def test_refine_local_provider(self) -> None:
+        res = refine_note_text("the the grocery store .Next sentence.", provider="local")
+        self.assertEqual(res.provider, "local")
+        self.assertEqual(res.refined_text, "the grocery store. Next sentence.")
 
 
 if __name__ == "__main__":

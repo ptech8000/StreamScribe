@@ -12,6 +12,7 @@ Capture audio from live videos (TikTok Live, YouTube Live, Twitch, Instagram, or
 - **Live Preview + Full-Audio Finalization** — Shows live captions while recording, then automatically re-transcribes the complete uninterrupted audio on Stop (`beam_size=5`, `condition_on_previous_text=True`) to produce clean, unbroken sentences grouped into natural paragraphs.
 - **English Default (Configurable)** — Defaults to English (`en`) to prevent Whisper from misdetecting accents as other languages; switch to `auto` or another language anytime.
 - **Clean Note JSON + Training Exports** — Saves clean full-note JSON (no noisy 5-second chopped segments) with one-click export to **JSONL** (training-ready), **Markdown (`.md`)**, and **Plain Text (`.txt`)**.
+- **AI Note Refiner & Editor** — Click **✨ Refine with AI** in the dashboard (supports **Gemini**, **OpenAI**, or **Offline Rule-Based Cleanup**) to cross-check misheard words from context, remove stray/duplicate words, and manually edit before clicking **Save Note**. Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in `.env` or paste your key in **AI Settings**.
 
 ## Quick Start
 

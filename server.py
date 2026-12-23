@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -21,8 +22,10 @@ from capture import (
     normalize_stream_url,
     resolve_live_stream,
 )
+from refiner import refine_note_text, resolve_api_key
 from storage import (
     TranscriptStore,
+    count_words,
     export_jsonl,
     export_markdown,
     export_txt,
@@ -38,7 +41,9 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 
-app = FastAPI(title="StreamScribe", version="2.0.0")
+load_dotenv(BASE_DIR / ".env")
+
+app = FastAPI(title="StreamScribe", version="2.1.0")
 store = TranscriptStore(data_dir=DATA_DIR)
 transcriber = LocalWhisperTranscriber()
 
@@ -53,6 +58,20 @@ class CaptureStartRequest(BaseModel):
     language: str | None = DEFAULT_LANGUAGE
     chunk_seconds: float = Field(default=5.0, ge=2.0, le=30.0)
     output_file: str | None = None
+
+
+class RefineRequest(BaseModel):
+    text: str
+    provider: str = Field(default="gemini", pattern="^(gemini|openai|local)$")
+    api_key: str | None = None
+    model: str | None = None
+
+
+class NoteUpdateRequest(BaseModel):
+    text: str
+    refined: bool | None = None
+    title: str | None = None
+    creator: str | None = None
 
 
 class CaptureManager:
@@ -345,6 +364,54 @@ async def get_file_json(filename: str) -> JSONResponse:
 async def download_file(filename: str) -> FileResponse:
     path = _safe_data_file(filename)
     return FileResponse(path, media_type="application/json", filename=path.name)
+
+
+@app.get("/api/refine/config")
+async def refine_config() -> dict[str, Any]:
+    return {
+        "has_gemini_env": bool(resolve_api_key("gemini")),
+        "has_openai_env": bool(resolve_api_key("openai")),
+    }
+
+
+@app.post("/api/refine")
+async def refine_note_endpoint(req: RefineRequest) -> dict[str, Any]:
+    try:
+        res = await asyncio.to_thread(
+            refine_note_text,
+            req.text,
+            provider=req.provider,
+            api_key=req.api_key,
+            model=req.model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "refined_text": res.refined_text,
+        "word_count": count_words(res.refined_text),
+        "provider": res.provider,
+        "model": res.model,
+    }
+
+
+@app.put("/api/files/{filename}/notes/{note_id}")
+async def update_note_endpoint(filename: str, note_id: str, req: NoteUpdateRequest) -> dict[str, Any]:
+    path = _safe_data_file(filename)
+    platform = path.stem.replace("user_data_", "")
+    saved = store.save_edited_note(
+        path=path,
+        note_id=note_id,
+        text=req.text,
+        refined=req.refined,
+        title=req.title,
+        creator=req.creator,
+        platform=platform,
+    )
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Note not found.")
+    return {"note": saved}
 
 
 @app.get("/api/files/{filename}/export")

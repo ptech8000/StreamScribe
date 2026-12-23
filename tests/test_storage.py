@@ -127,6 +127,22 @@ class TestTranscriptStore(unittest.TestCase):
             self.assertEqual(migrated["notes"][0]["note"], "This is a legacy transcript.")
             self.assertEqual(migrated["notes"][0]["creator"], "@legacy")
 
+    def test_save_edited_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = TranscriptStore(data_dir=tmp)
+            note, path = store.create_note(platform="tiktok", creator="@demo", title="Draft")
+            updated = store.save_edited_note(
+                path=path,
+                note_id=note["id"],
+                text="Refined clean training note.",
+                refined=True,
+                platform="tiktok",
+            )
+            self.assertIsNotNone(updated)
+            self.assertEqual(updated["note"], "Refined clean training note.")
+            self.assertEqual(updated["word_count"], 4)
+            self.assertTrue(updated["refined"])
+
 
 if __name__ == "__main__":
     unittest.main()

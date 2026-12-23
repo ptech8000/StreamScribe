@@ -320,6 +320,36 @@ class TranscriptStore:
             self._write_atomic_unlocked(path, data)
             return dict(note)
 
+    def save_edited_note(
+        self,
+        *,
+        path: Path,
+        note_id: str,
+        text: str,
+        refined: bool | None = None,
+        title: str | None = None,
+        creator: str | None = None,
+        platform: str = "tiktok",
+    ) -> dict[str, Any] | None:
+        """Save user-edited or AI-refined note text atomically."""
+        cleaned = (text or "").strip()
+        with self._lock:
+            data = self._read_unlocked(path, platform)
+            note = next((n for n in data["notes"] if n.get("id") == note_id), None)
+            if note is None:
+                return None
+
+            note["note"] = cleaned
+            note["word_count"] = count_words(cleaned)
+            if title is not None:
+                note["title"] = title.strip()
+            if creator is not None:
+                note["creator"] = creator.strip()
+            if refined is True:
+                note["refined"] = True
+            self._write_atomic_unlocked(path, data)
+            return dict(note)
+
     def read_file(self, path: Path, platform: str = "tiktok") -> dict[str, Any]:
         with self._lock:
             return self._read_unlocked(path, platform)

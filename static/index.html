@@ -135,6 +135,60 @@
       margin-bottom: 0;
     }
 
+    .note-editor {
+      width: 100%;
+      min-height: 360px;
+      max-height: 520px;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 0.96rem;
+      line-height: 1.72;
+      outline: none;
+    }
+    .note-editor:focus { border-color: var(--accent-2); }
+    .note-editor::placeholder { color: var(--muted); }
+
+    .ai-bar {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: none;
+    }
+    .ai-bar.visible { display: block; }
+
+    button.accent-2 {
+      background: rgba(37, 244, 238, 0.14);
+      color: var(--accent-2);
+      border: 1px solid rgba(37, 244, 238, 0.35);
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    button.accent-2:hover { background: rgba(37, 244, 238, 0.22); }
+    button.accent-2:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.success-btn {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    button.success-btn:hover { background: rgba(34, 197, 94, 0.24); }
+    button.success-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.45; transform: scale(1.25); }
@@ -514,22 +568,45 @@
         <div id="errorBanner" class="error-banner"></div>
       </div>
 
-      <!-- Right: Full Note View -->
+      <!-- Right: Full Note View & Editor -->
       <div>
         <div class="card">
           <h2>
             <span>Full Note <span id="noteBadge" class="note-badge">Ready</span></span>
             <span id="activeFileLabel" style="font-size:0.78rem; color:var(--accent-2); font-family:var(--mono);">data/user_data_tiktok.json</span>
           </h2>
-          <div id="transcriptFeed" class="transcript-feed">
-            <div class="empty-state">
-              Live preview appears here while recording. When you click <strong>Stop</strong>, StreamScribe re-transcribes the complete audio into a clean, unbroken note saved to <code>data/user_data_tiktok.json</code>.
+          <textarea
+            id="noteEditor"
+            class="note-editor"
+            placeholder="Live text appears here while recording. Once stopped, you can click 'Refine with AI' to fix misheard words and remove stray words, edit manually, and click 'Save Note'."
+          ></textarea>
+          <div class="btn-row" style="flex-wrap:wrap;">
+            <button id="refineBtn" class="accent-2">✨ Refine with AI</button>
+            <button id="saveNoteBtn" class="success-btn" disabled>Save Note</button>
+            <button id="aiSettingsToggle" class="secondary">AI Settings</button>
+            <button id="copyBtn" class="secondary">Copy Note</button>
+            <button id="clearFeedBtn" class="secondary">Clear</button>
+          </div>
+          <div id="aiSettingsBar" class="ai-bar">
+            <div class="row-2">
+              <div class="field" style="margin-bottom:8px;">
+                <label for="aiProvider">AI Provider</label>
+                <select id="aiProvider">
+                  <option value="gemini" selected>Gemini (gemini-2.5-flash)</option>
+                  <option value="openai">OpenAI (gpt-4o-mini)</option>
+                  <option value="local">Offline Rule-Based Cleanup (no key)</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:8px;" id="apiKeyField">
+                <label for="aiApiKey">API Key <span id="envKeyHint" style="color:var(--success);"></span></label>
+                <input id="aiApiKey" type="password" placeholder="Paste Gemini or OpenAI API key (stored locally)" />
+              </div>
+            </div>
+            <div style="font-size:0.76rem; color:var(--muted);">
+              Your API key is saved only in this browser (or set <code>GEMINI_API_KEY</code> / <code>OPENAI_API_KEY</code> in a <code>.env</code> file). The AI fixes misheard words from context and removes junk without changing the speaker's voice.
             </div>
           </div>
-          <div class="btn-row">
-            <button id="copyBtn" class="secondary">Copy Note</button>
-            <button id="clearFeedBtn" class="secondary">Clear View</button>
-          </div>
+          <div id="refineBanner" class="error-banner"></div>
         </div>
 
         <div class="card files-card">
@@ -565,6 +642,11 @@
       sourceNode: null,
       sampleRate: 16000,
       currentNoteText: "",
+      activeNoteId: null,
+      activeFilename: null,
+      noteRefined: false,
+      dirty: false,
+      envKeys: { has_gemini_env: false, has_openai_env: false },
     };
 
     const HINTS = {
@@ -628,25 +710,36 @@
     }
 
     function renderNoteText(text, isFinalized) {
-      const feed = $("transcriptFeed");
+      const editor = $("noteEditor");
       state.currentNoteText = text || "";
-      if (!state.currentNoteText.trim()) {
-        feed.innerHTML = '<div class="empty-state">Waiting for speech...</div>';
+      editor.value = state.currentNoteText;
+      editor.readOnly = state.running || state.finalizing;
+      if (!isFinalized) {
+        editor.scrollTop = editor.scrollHeight;
+      }
+      updateSaveButton();
+    }
+
+    function updateSaveButton() {
+      const canSave = Boolean(state.activeNoteId && state.activeFilename && !state.running && !state.finalizing && $("noteEditor").value.trim());
+      $("saveNoteBtn").disabled = !canSave;
+    }
+
+    function showRefineError(msg) {
+      const el = $("refineBanner");
+      if (!msg) {
+        el.textContent = "";
+        el.classList.remove("visible");
         return;
       }
-      const doc = document.createElement("div");
-      doc.className = "note-document";
-      const paragraphs = state.currentNoteText.split(/\n{2,}/).filter((p) => p.trim());
-      for (const p of paragraphs) {
-        const el = document.createElement("p");
-        el.textContent = p.trim();
-        doc.appendChild(el);
-      }
-      feed.innerHTML = "";
-      feed.appendChild(doc);
-      if (!isFinalized) {
-        feed.scrollTop = feed.scrollHeight;
-      }
+      el.textContent = msg;
+      el.classList.add("visible");
+    }
+
+    function extractFilename(pathStr) {
+      if (!pathStr) return null;
+      const parts = pathStr.replace(/\\/g, "/").split("/");
+      return parts[parts.length - 1] || null;
     }
 
     function downsampleTo16k(float32Array, inputSampleRate) {
@@ -743,6 +836,9 @@
         const msg = JSON.parse(event.data);
         if (msg.type === "session_started") {
           $("activeFileLabel").textContent = msg.output_file;
+          state.activeNoteId = msg.note_id;
+          state.activeFilename = extractFilename(msg.output_file);
+          state.noteRefined = false;
         } else if (msg.type === "preview") {
           renderNoteText(msg.draft_note || msg.text, false);
           refreshFiles();
@@ -752,9 +848,10 @@
         } else if (msg.type === "finalized") {
           const noteText = msg.note ? msg.note.note : state.currentNoteText;
           const words = msg.note ? msg.note.word_count : 0;
+          if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
+          setStatus("idle", "Idle");
           renderNoteText(noteText, true);
           setNoteBadge("finalized", `Finalized · ${words} words`);
-          setStatus("idle", "Idle");
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
@@ -818,6 +915,9 @@
           return;
         }
         $("activeFileLabel").textContent = data.output_file;
+        state.activeNoteId = data.note_id;
+        state.activeFilename = extractFilename(data.output_file);
+        state.noteRefined = false;
         const modeLabel =
           state.mode === "live_caption"
             ? "Live · Built-in Live Caption"
@@ -857,6 +957,8 @@
         } else if (msg.type === "finalized") {
           const noteText = msg.note ? msg.note.note : state.currentNoteText;
           const words = msg.note ? msg.note.word_count : 0;
+          if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
+          setStatus("idle", "Idle");
           renderNoteText(noteText, true);
           setNoteBadge("finalized", `Finalized · ${words} words`);
           refreshFiles();
@@ -864,6 +966,8 @@
           showError(msg.message);
         } else if (msg.type === "stopped") {
           setStatus("idle", "Idle");
+          $("noteEditor").readOnly = false;
+          updateSaveButton();
           if (state.ws) { try { state.ws.close(); } catch {} state.ws = null; }
           refreshFiles();
         }
@@ -909,6 +1013,7 @@
               <div class="file-meta">${f.total_notes} note(s) · ${f.total_words} words · ${kb} KB</div>
             </div>
             <div class="file-actions">
+              <button class="secondary load-btn" style="padding:5px 10px; font-size:0.78rem;">Edit Latest</button>
               <button class="secondary view-btn" style="padding:5px 10px; font-size:0.78rem;">View</button>
               <a href="/api/files/${encodeURIComponent(f.filename)}/download" download="${f.filename}" style="text-decoration:none;">
                 <button class="secondary" style="padding:5px 10px; font-size:0.78rem;">JSON</button>
@@ -924,6 +1029,21 @@
               </a>
             </div>
           `;
+          item.querySelector(".load-btn").addEventListener("click", async () => {
+            if (state.running || state.finalizing) return;
+            const r = await fetch(`/api/files/${encodeURIComponent(f.filename)}`);
+            const j = await r.json();
+            const notes = j.notes || [];
+            if (!notes.length) return;
+            const latest = notes[notes.length - 1];
+            state.activeFilename = f.filename;
+            state.activeNoteId = latest.id;
+            state.noteRefined = Boolean(latest.refined);
+            $("activeFileLabel").textContent = `data/${f.filename}`;
+            renderNoteText(latest.note || "", true);
+            setNoteBadge("finalized", `Loaded · ${latest.word_count || 0} words`);
+            showRefineError("");
+          });
           item.querySelector(".view-btn").addEventListener("click", async () => {
             const r = await fetch(`/api/files/${encodeURIComponent(f.filename)}`);
             const j = await r.json();
@@ -947,8 +1067,120 @@
     $("refreshFilesBtn").addEventListener("click", refreshFiles);
     $("closeDialogBtn").addEventListener("click", () => $("jsonDialog").close());
 
+    // AI Settings persistence
+    const savedProvider = localStorage.getItem("streamscribe_ai_provider");
+    if (savedProvider) $("aiProvider").value = savedProvider;
+    const savedKey = localStorage.getItem("streamscribe_ai_key");
+    if (savedKey) $("aiApiKey").value = savedKey;
+
+    function syncAiSettingsUI() {
+      const prov = $("aiProvider").value;
+      $("apiKeyField").style.display = prov === "local" ? "none" : "block";
+      const hasEnv = (prov === "gemini" && state.envKeys.has_gemini_env) || (prov === "openai" && state.envKeys.has_openai_env);
+      $("envKeyHint").textContent = hasEnv ? "(detected in .env)" : "";
+    }
+
+    $("aiProvider").addEventListener("change", () => {
+      localStorage.setItem("streamscribe_ai_provider", $("aiProvider").value);
+      syncAiSettingsUI();
+    });
+
+    $("aiApiKey").addEventListener("input", () => {
+      localStorage.setItem("streamscribe_ai_key", $("aiApiKey").value.trim());
+    });
+
+    $("aiSettingsToggle").addEventListener("click", () => {
+      $("aiSettingsBar").classList.toggle("visible");
+    });
+
+    $("noteEditor").addEventListener("input", () => {
+      state.currentNoteText = $("noteEditor").value;
+      state.dirty = true;
+      updateSaveButton();
+    });
+
+    $("refineBtn").addEventListener("click", async () => {
+      showRefineError("");
+      const text = $("noteEditor").value.trim();
+      if (!text) {
+        showRefineError("No note text to refine yet. Capture a note or click 'Edit Latest' on a saved file first.");
+        return;
+      }
+
+      const provider = $("aiProvider").value;
+      const apiKey = $("aiApiKey").value.trim() || null;
+      const hasEnv = (provider === "gemini" && state.envKeys.has_gemini_env) || (provider === "openai" && state.envKeys.has_openai_env);
+      if (provider !== "local" && !apiKey && !hasEnv) {
+        $("aiSettingsBar").classList.add("visible");
+        showRefineError(`Please paste your ${provider === "gemini" ? "Gemini" : "OpenAI"} API key in AI Settings (or switch to Offline Rule-Based Cleanup).`);
+        return;
+      }
+
+      $("refineBtn").disabled = true;
+      $("refineBtn").textContent = "Refining...";
+      setNoteBadge("finalizing", "Refining with AI...");
+
+      try {
+        const res = await fetch("/api/refine", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, provider, api_key: apiKey }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showRefineError(data.detail || "Refinement failed.");
+          setNoteBadge("finalized", "Refinement failed");
+          return;
+        }
+        state.noteRefined = true;
+        renderNoteText(data.refined_text, true);
+        setNoteBadge("finalized", `Refined (${data.provider}) · ${data.word_count} words · Click Save`);
+      } catch (err) {
+        showRefineError("Error refining note: " + err.message);
+      } finally {
+        $("refineBtn").disabled = false;
+        $("refineBtn").textContent = "✨ Refine with AI";
+      }
+    });
+
+    $("saveNoteBtn").addEventListener("click", async () => {
+      showRefineError("");
+      if (!state.activeFilename || !state.activeNoteId) {
+        showRefineError("No active saved note selected to overwrite.");
+        return;
+      }
+      const text = $("noteEditor").value.trim();
+      $("saveNoteBtn").disabled = true;
+      $("saveNoteBtn").textContent = "Saving...";
+      try {
+        const res = await fetch(
+          `/api/files/${encodeURIComponent(state.activeFilename)}/notes/${encodeURIComponent(state.activeNoteId)}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, refined: state.noteRefined }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          showRefineError(data.detail || "Failed to save note.");
+          return;
+        }
+        state.dirty = false;
+        const words = data.note ? data.note.word_count : 0;
+        setNoteBadge("finalized", `Saved · ${words} words`);
+        $("saveNoteBtn").textContent = "Saved!";
+        setTimeout(() => ($("saveNoteBtn").textContent = "Save Note"), 1500);
+        refreshFiles();
+      } catch (err) {
+        showRefineError("Error saving note: " + err.message);
+      } finally {
+        updateSaveButton();
+      }
+    });
+
     $("copyBtn").addEventListener("click", async () => {
-      const text = state.currentNoteText.trim();
+      const text = $("noteEditor").value.trim();
       if (!text) return;
       await navigator.clipboard.writeText(text);
       $("copyBtn").textContent = "Copied!";
@@ -957,9 +1189,20 @@
 
     $("clearFeedBtn").addEventListener("click", () => {
       state.currentNoteText = "";
+      state.activeNoteId = null;
+      state.activeFilename = null;
+      $("noteEditor").value = "";
       setNoteBadge("", "Ready");
-      $("transcriptFeed").innerHTML = '<div class="empty-state">View cleared. Saved note files are untouched.</div>';
+      updateSaveButton();
     });
+
+    fetch("/api/refine/config")
+      .then((r) => r.json())
+      .then((cfg) => {
+        state.envKeys = cfg;
+        syncAiSettingsUI();
+      })
+      .catch(() => syncAiSettingsUI());
 
     refreshFiles();
   </script>
