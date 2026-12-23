@@ -555,6 +555,13 @@
           </div>
         </div>
 
+        <div class="field" style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+          <input id="autoRefineCheck" type="checkbox" checked style="width:auto; accent-color:var(--accent-2); cursor:pointer;" />
+          <label for="autoRefineCheck" style="margin:0; cursor:pointer; color:var(--text); font-size:0.84rem;">
+            Auto-refine with AI before saving
+          </label>
+        </div>
+
         <div class="btn-row">
           <button id="startBtn" class="primary">Start Capturing</button>
           <button id="stopBtn" class="secondary" disabled>Stop</button>
@@ -845,13 +852,20 @@
         } else if (msg.type === "finalizing") {
           setStatus("finalizing", "Finalizing full note...");
           setNoteBadge("finalizing", "Polishing full note...");
+        } else if (msg.type === "refining") {
+          setStatus("finalizing", "Refining with AI...");
+          setNoteBadge("finalizing", `Refining with ${msg.provider || "AI"}...`);
         } else if (msg.type === "finalized") {
           const noteText = msg.note ? msg.note.note : state.currentNoteText;
           const words = msg.note ? msg.note.word_count : 0;
           if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
+          state.noteRefined = Boolean(msg.note && msg.note.refined);
           setStatus("idle", "Idle");
           renderNoteText(noteText, true);
-          setNoteBadge("finalized", `Finalized · ${words} words`);
+          setNoteBadge(
+            "finalized",
+            state.noteRefined ? `Refined & Saved · ${words} words` : `Saved · ${words} words`
+          );
           refreshFiles();
         } else if (msg.type === "error") {
           showError(msg.message);
@@ -894,6 +908,9 @@
         model: $("model").value,
         language: $("language").value || "en",
         chunk_seconds: Number($("chunkSeconds").value),
+        auto_refine: $("autoRefineCheck").checked,
+        ai_provider: $("aiProvider").value,
+        ai_api_key: $("aiApiKey").value.trim() || null,
       };
 
       if (state.mode === "stream_url" && !payload.source_url) {
@@ -956,14 +973,21 @@
           if (state.noteRefined) return;
           setStatus("finalizing", "Finalizing full note...");
           setNoteBadge("finalizing", "Polishing full note...");
+        } else if (msg.type === "refining") {
+          setStatus("finalizing", "Refining with AI...");
+          setNoteBadge("finalizing", `Refining with ${msg.provider || "AI"}...`);
         } else if (msg.type === "finalized") {
           if (msg.note && msg.note.id) state.activeNoteId = msg.note.id;
           setStatus("idle", "Idle");
-          if (!state.noteRefined) {
+          if (!state.noteRefined || (msg.note && msg.note.refined)) {
             const noteText = msg.note ? msg.note.note : state.currentNoteText;
             const words = msg.note ? msg.note.word_count : 0;
+            state.noteRefined = Boolean(msg.note && msg.note.refined);
             renderNoteText(noteText, true);
-            setNoteBadge("finalized", `Finalized · ${words} words`);
+            setNoteBadge(
+              "finalized",
+              state.noteRefined ? `Refined & Saved · ${words} words` : `Saved · ${words} words`
+            );
           } else {
             $("noteEditor").readOnly = false;
             updateSaveButton();
@@ -985,9 +1009,16 @@
       if (state.mode === "browser_tab") {
         await cleanupBrowserAudio();
         if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-          setStatus("finalizing", "Finalizing full note...");
+          setStatus("finalizing", "Finalizing & refining...");
           setNoteBadge("finalizing", "Polishing full note...");
-          state.ws.send(JSON.stringify({ type: "stop" }));
+          state.ws.send(
+            JSON.stringify({
+              type: "stop",
+              auto_refine: $("autoRefineCheck").checked,
+              ai_provider: $("aiProvider").value,
+              ai_api_key: $("aiApiKey").value.trim() || null,
+            })
+          );
           return;
         }
         setStatus("idle", "Idle");
@@ -1079,6 +1110,12 @@
     if (savedProvider) $("aiProvider").value = savedProvider;
     const savedKey = localStorage.getItem("streamscribe_ai_key");
     if (savedKey) $("aiApiKey").value = savedKey;
+    const savedAutoRefine = localStorage.getItem("streamscribe_auto_refine");
+    if (savedAutoRefine !== null) $("autoRefineCheck").checked = savedAutoRefine === "true";
+
+    $("autoRefineCheck").addEventListener("change", () => {
+      localStorage.setItem("streamscribe_auto_refine", String($("autoRefineCheck").checked));
+    });
 
     function syncAiSettingsUI() {
       const prov = $("aiProvider").value;

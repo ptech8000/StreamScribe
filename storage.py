@@ -296,9 +296,10 @@ class TranscriptStore:
         full_text: str | None = None,
         duration_seconds: float | None = None,
         language: str | None = None,
+        refined: bool = False,
         platform: str = "tiktok",
     ) -> dict[str, Any] | None:
-        """Replace draft text with the finalized full-audio note and mark as finalized."""
+        """Replace draft text with the finalized (and optionally AI-refined) note."""
         with self._lock:
             data = self._read_unlocked(path, platform)
             note = next((n for n in data["notes"] if n.get("id") == note_id), None)
@@ -315,6 +316,8 @@ class TranscriptStore:
                 note["duration_seconds"] = round(float(duration_seconds), 2)
             if language:
                 note["language"] = language
+            if refined:
+                note["refined"] = True
             note["ended_at"] = utc_now_iso()
             note["status"] = "finalized"
             self._write_atomic_unlocked(path, data)

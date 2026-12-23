@@ -58,6 +58,9 @@ class CaptureStartRequest(BaseModel):
     language: str | None = DEFAULT_LANGUAGE
     chunk_seconds: float = Field(default=5.0, ge=2.0, le=30.0)
     output_file: str | None = None
+    auto_refine: bool = True
+    ai_provider: str = Field(default="gemini", pattern="^(gemini|openai|local)$")
+    ai_api_key: str | None = None
 
 
 class RefineRequest(BaseModel):
@@ -201,6 +204,22 @@ class CaptureManager:
             def handle_error(msg: str) -> None:
                 self.broadcast_threadsafe({"type": "error", "message": msg})
 
+            def _maybe_auto_refine(raw_text: str | None) -> tuple[str | None, bool]:
+                if not raw_text or not raw_text.strip() or not req.auto_refine:
+                    return raw_text, False
+                provider = req.ai_provider or "gemini"
+                if provider != "local" and not resolve_api_key(provider, req.ai_api_key):
+                    # Fall back to offline rule-based cleanup if no API key is configured
+                    res = refine_note_text(raw_text, provider="local")
+                    return res.refined_text, True
+                self.broadcast_threadsafe({"type": "refining", "note_id": note["id"], "provider": provider})
+                try:
+                    res = refine_note_text(raw_text, provider=provider, api_key=req.ai_api_key)
+                    return res.refined_text, True
+                except Exception as exc:
+                    self.broadcast_threadsafe({"type": "error", "message": f"Auto-refine skipped ({exc}); saved unrefined note."})
+                    return raw_text, False
+
             def worker() -> None:
                 if req.source_type == "live_caption":
                     started_at = time.monotonic()
@@ -237,7 +256,8 @@ class CaptureManager:
                             on_error=handle_error,
                         )
                     finally:
-                        final_text = stitcher.get_formatted_note() if stitcher else None
+                        raw_final = stitcher.get_formatted_note() if stitcher else None
+                        final_text, was_refined = _maybe_auto_refine(raw_final)
                         total_dur = time.monotonic() - started_at
                         saved = store.finalize_note(
                             path=out_path,
@@ -245,6 +265,7 @@ class CaptureManager:
                             full_text=final_text,
                             duration_seconds=total_dur,
                             language=language,
+                            refined=was_refined,
                             platform=note["platform"],
                         )
                         if saved:
@@ -291,12 +312,14 @@ class CaptureManager:
                     finally:
                         session_audio.cleanup()
 
+                    final_text, was_refined = _maybe_auto_refine(final_text)
                     saved = store.finalize_note(
                         path=out_path,
                         note_id=note["id"],
                         full_text=final_text,
                         duration_seconds=total_dur,
                         language=final_lang,
+                        refined=was_refined,
                         platform=note["platform"],
                     )
                     if saved:
@@ -533,7 +556,13 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
                 }
             )
 
-    async def run_finalization(send_to_client: bool) -> None:
+    async def run_finalization(
+        send_to_client: bool,
+        *,
+        auto_refine: bool = False,
+        ai_provider: str = "gemini",
+        ai_api_key: str | None = None,
+    ) -> None:
         nonlocal finalized
         if finalized:
             return
@@ -547,6 +576,7 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
 
         final_text: str | None = None
         final_lang: str | None = None
+        was_refined = False
         total_dur = session_audio.duration_seconds
 
         try:
@@ -571,12 +601,43 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
         finally:
             session_audio.cleanup()
 
+        if auto_refine and final_text and final_text.strip():
+            prov = ai_provider or "gemini"
+            if prov != "local" and not resolve_api_key(prov, ai_api_key):
+                res = await asyncio.to_thread(refine_note_text, final_text, provider="local")
+                final_text = res.refined_text
+                was_refined = True
+            else:
+                if send_to_client:
+                    try:
+                        await websocket.send_json({"type": "refining", "note_id": note["id"], "provider": prov})
+                    except Exception:
+                        pass
+                try:
+                    res = await asyncio.to_thread(
+                        refine_note_text,
+                        final_text,
+                        provider=prov,
+                        api_key=ai_api_key,
+                    )
+                    final_text = res.refined_text
+                    was_refined = True
+                except Exception as exc:
+                    if send_to_client:
+                        try:
+                            await websocket.send_json(
+                                {"type": "error", "message": f"Auto-refine skipped ({exc}); saved unrefined note."}
+                            )
+                        except Exception:
+                            pass
+
         saved = store.finalize_note(
             path=out_path,
             note_id=note["id"],
             full_text=final_text,
             duration_seconds=total_dur,
             language=final_lang,
+            refined=was_refined,
             platform=note["platform"],
         )
         if send_to_client and saved:
@@ -597,7 +658,12 @@ async def ws_browser_audio(websocket: WebSocket) -> None:
                 except json.JSONDecodeError:
                     payload = {}
                 if payload.get("type") == "stop":
-                    await run_finalization(send_to_client=True)
+                    await run_finalization(
+                        send_to_client=True,
+                        auto_refine=bool(payload.get("auto_refine", True)),
+                        ai_provider=str(payload.get("ai_provider") or "gemini"),
+                        ai_api_key=payload.get("ai_api_key"),
+                    )
                     await websocket.close()
                     return
                 continue
